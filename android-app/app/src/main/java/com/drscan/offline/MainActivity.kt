@@ -428,17 +428,21 @@ private fun HeroTag(text: String) {
 
 @Composable
 private fun ResultView(state: ResultState, onNew: () -> Unit) {
-    var showHeat by remember { mutableStateOf(true) }
     val prediction = state.prediction
+    var showHeat by remember(prediction.grade) { mutableStateOf(prediction.grade > 0) }
     val markedOriginal by produceState<Bitmap?>(initialValue = null, state.image, prediction.heatmap) {
-        value = withContext(Dispatchers.Default) { markFocusOnOriginal(state.image, prediction.heatmap) }
+        value = if (prediction.grade > 0) withContext(Dispatchers.Default) { markFocusOnOriginal(state.image, prediction.heatmap) } else null
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Screening result", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        ImagePanel(if (showHeat) prediction.heatmap else markedOriginal ?: state.image, if (showHeat) "AI focus map" else "AI focus location on fundus image")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(showHeat, { showHeat = it })
+        if (prediction.grade == 0) {
+            ImagePanel(state.image, "Original fundus image")
+        } else {
+            ImagePanel(if (showHeat) prediction.heatmap else markedOriginal ?: state.image, if (showHeat) "AI focus map" else "AI focus location on fundus image")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(showHeat, { showHeat = it })
+            }
         }
         GradeHeader(prediction.grade, prediction.confidence, prediction.grade >= 2)
         DetailCard("Image quality", prediction.quality, prediction.qualityReason, if (prediction.quality == "Good") Icons.Filled.CheckCircle else Icons.Filled.Warning)
@@ -512,7 +516,7 @@ private fun HistoryCard(scan: ScanEntity, onClick: () -> Unit) {
 
 @Composable
 private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
-    var showHeat by remember { mutableStateOf(true) }
+    var showHeat by remember(scan.id, scan.grade) { mutableStateOf(scan.grade > 0) }
     val original by produceState<Bitmap?>(initialValue = null, scan.originalPath) {
         value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.originalPath, 1280, 1280) }
     }
@@ -520,7 +524,7 @@ private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
         value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.heatmapPath, 1280, 1280) }
     }
     val markedOriginal by produceState<Bitmap?>(initialValue = null, original, heatmap) {
-        value = if (original != null && heatmap != null) withContext(Dispatchers.Default) { markFocusOnOriginal(original!!, heatmap!!) } else null
+        value = if (scan.grade > 0 && original != null && heatmap != null) withContext(Dispatchers.Default) { markFocusOnOriginal(original!!, heatmap!!) } else null
     }
     val probs = remember(scan.probabilities) {
         runCatching {
@@ -538,12 +542,14 @@ private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             GradeHeader(scan.grade, scan.confidence, scan.referable)
-            val selected = if (showHeat) heatmap else markedOriginal ?: original
-            if (selected != null) ImagePanel(selected, if (showHeat) "AI focus map" else "AI focus location on fundus image")
+            val selected = if (scan.grade == 0) original else if (showHeat) heatmap else markedOriginal ?: original
+            if (selected != null) ImagePanel(selected, if (scan.grade == 0) "Original fundus image" else if (showHeat) "AI focus map" else "AI focus location on fundus image")
             else Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(showHeat, { showHeat = it })
+            if (scan.grade > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(showHeat, { showHeat = it })
+                }
             }
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -649,7 +655,7 @@ private fun markFocusOnOriginal(source: Bitmap, overlay: Bitmap): Bitmap {
 }
 
 private fun gradeClinicalNote(grade: Int): String = when (grade) {
-    0 -> "The model assigned Grade 0. The focus marker shows an area the model used; it does not prove that tissue is healthy or exclude disease."
+    0 -> "The model assigned Grade 0 (No DR detected). This screening result does not rule out disease; a qualified eye specialist should review symptoms or concerns."
     1 -> "Mild diabetic retinopathy can involve microaneurysms (tiny bulges in retinal blood vessels). This model's grade and focus marker do not confirm a microaneurysm or locate a specific lesion. A qualified eye specialist must review the image."
     else -> "The model's grade and focus marker are screening outputs, not confirmation or precise localization of retinal lesions. A qualified eye specialist must review the image."
 }

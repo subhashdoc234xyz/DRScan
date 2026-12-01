@@ -42,6 +42,126 @@ DRScan/
     └── training_curves.png
 ```
 
+## Tools and libraries
+
+DRScan has three parts with separate runtime requirements: Python for data preparation, model training and the optional development API; Node.js/Electron for the Windows desktop app; and Java/Android SDK for building the Android app. The installed Windows app and Android app run their bundled ONNX model locally and do not need the Python training environment.
+
+### Install the project tools on Windows
+
+Open PowerShell. Install the machine-level tools with `winget` (run each command once):
+
+```powershell
+winget install --id Python.Python.3.11 --exact
+winget install --id OpenJS.NodeJS.LTS --exact
+winget install --id EclipseAdoptium.Temurin.21.JDK --exact
+```
+
+After installation, close and reopen PowerShell so its `PATH` sees the new tools. Check them with:
+
+```powershell
+py -3.11 --version
+node --version
+npm --version
+java -version
+```
+
+For Android builds, install Android Studio from the official Android developer site. In Android Studio, open **Tools → SDK Manager** and install **Android SDK Platform 36**, **Android SDK Build-Tools 36.0.0**, and **Android SDK Platform-Tools**. The Android Gradle wrapper downloads the Gradle version declared by the project automatically; no separate Gradle installation is needed. `adb` is included in Platform-Tools.
+
+If `winget` is unavailable, install Python 3.11, Node.js LTS, and Temurin JDK 21 using their official Windows installers. Android Studio and the Android SDK are installed through Android Studio's SDK Manager.
+
+### Create or refresh the Python environment
+
+From the project root in PowerShell, create the local virtual environment and install the recorded packages:
+
+```powershell
+py -3.11 -m venv .\venv
+.\venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r .\requirements.txt
+```
+
+`requirements.txt` is the complete pinned environment snapshot. It contains direct project dependencies and their installed dependencies, including notebook tools. To install only the direct Python libraries used by DRScan into a fresh environment (and omit notebook extras), use:
+
+```powershell
+python -m pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+python -m pip install timm scikit-learn numpy pandas opencv-python pillow albumentations grad-cam matplotlib seaborn tqdm onnx onnxruntime onnxscript fastapi uvicorn python-multipart kaggle
+```
+
+The first command installs PyTorch 2.5.1 with CUDA 12.1 runtime wheels for GPU training. An NVIDIA driver capable of running CUDA 12.1 is required to use the GPU; the driver is checked with `nvidia-smi`. The built Windows desktop app itself uses CPU inference and does not need CUDA.
+
+### Windows app JavaScript packages
+
+From PowerShell, install the exact dependency versions recorded in `windows-app/package-lock.json`, then build the Windows installer:
+
+```powershell
+cd .\windows-app
+npm ci
+npm run dist:win
+```
+
+Use `npm ci` for a clean, lockfile-based install. It installs both the app libraries and the build tools listed in `package.json`. The installer is written to `windows-app\release\`.
+
+### Android build libraries
+
+The Android app's libraries are declared in `android-app/app/build.gradle.kts`; Gradle fetches them during sync/build. With JDK 21 and Android SDK Platform 36 installed, build from PowerShell:
+
+```powershell
+cd .\android-app
+.\gradlew.bat assembleDebug
+```
+
+For Android Studio, open the `android-app` folder and let Gradle sync. The resulting debug APK is `android-app\app\build\outputs\apk\debug\app-debug.apk`.
+
+### What each library or tool is for
+
+| Library or tool | Used in | Purpose |
+|---|---|---|
+| Python 3.11 | Data, training, export, development API, Windows packaging | Runs the project scripts and isolated Python inference-service build. |
+| pip / `requirements.txt` | Python environment | Installs and pins Python packages for repeatable setup. |
+| PyTorch (`torch`) | Training, model export, development API | Defines, fine-tunes, evaluates, and loads the neural network; CUDA wheels enable GPU training. |
+| `torchvision`, `torchaudio` | Python environment | PyTorch companion packages installed with the CUDA-enabled PyTorch build; this project does not directly use audio processing. |
+| `timm` | Training, export, development API | Supplies the EfficientNet-B0 architecture and pretrained initialization. |
+| `numpy` | Preprocessing, training, export, APIs | Numerical arrays, image tensors, and probability calculations. |
+| `pandas` | Preprocessing, training, export | Loads annotation/split CSV files and handles tabular labels and metrics. |
+| `opencv-python` | Preprocessing, training, export, development API | Reads, crops, resizes, adjusts, and saves fundus images. |
+| `pillow` | Python image utilities | General Python image decoding/encoding support used by image-related dependencies. |
+| `albumentations` | Python environment | Image-augmentation library available for training experiments; the current `train.py` performs its augmentations with OpenCV directly. |
+| `scikit-learn` | Preprocessing, training | Stratified dataset splitting and classification metrics such as quadratic weighted kappa. |
+| `grad-cam` | Development API | Generates Grad-CAM visual explanations from the PyTorch model. |
+| `matplotlib`, `seaborn` | Training/results | Creates training curves and charts. |
+| `tqdm` | Preprocessing, training | Displays progress bars while processing images and training epochs. |
+| `onnx` | Model export | Checks and represents the exported model in the ONNX format. |
+| `onnxruntime` | Windows packaged backend, export verification | Runs the exported model on CPU and compares ONNX predictions with PyTorch. |
+| `onnxscript` | Model export | Provides ONNX graph translation/export support for PyTorch. |
+| `fastapi` | Development and packaged local API | Defines the local prediction and scan-history HTTP API. |
+| `uvicorn` | Development and packaged local API | Serves the FastAPI application. |
+| `python-multipart` | Development and packaged local API | Parses uploaded image files and form fields in prediction requests. |
+| `kaggle` | Dataset acquisition | Downloads datasets from Kaggle after the user configures Kaggle API credentials. |
+| `jupyter`, `ipykernel` | Optional analysis | Provides notebooks and a Python kernel for exploratory analysis; neither is required to run the apps or training scripts. |
+| Node.js LTS, npm | Windows app | Runs the JavaScript toolchain and installs the Windows UI/build dependencies. |
+| React, React DOM | Windows app | Builds the desktop application's component-based user interface. |
+| Electron | Windows app | Hosts the web UI in a native Windows desktop application. |
+| Vite, `@vitejs/plugin-react` | Windows app | Compiles and bundles the React interface. |
+| Electron Builder | Windows app | Packages the desktop app as a Windows installer. |
+| Tailwind CSS, PostCSS, Autoprefixer | Windows app | Supplies and processes the app's utility-based styles. |
+| Framer Motion | Windows app | Adds interface transitions and animations. |
+| Lucide React | Windows app | Provides interface icons. |
+| jsPDF | Windows app | Creates downloadable PDF scan reports. |
+| Concurrently, `wait-on` | Windows development | Starts the UI and desktop shell together and waits for the UI server during development. |
+| Temurin JDK 21 | Android build | Runs the Android Gradle build. |
+| Android Studio, Android SDK Platform 36, Build-Tools 36.0.0, Platform-Tools (`adb`) | Android build/install | Provides Android project tools, compile/build tools, and USB device installation/debugging. |
+| Gradle Wrapper 8.11.1 | Android build | Downloads and runs the project's pinned Gradle build version. |
+| Android Gradle Plugin 8.9.2 | Android build | Builds, packages, and signs the Android application. |
+| Kotlin 2.1.20 and Compose compiler plugin | Android app | Implements the Android application's logic and Jetpack Compose UI. |
+| Jetpack Compose Material 3 and Material Icons | Android app | Builds the native Android screens, controls, and icons. |
+| AndroidX Core, Activity Compose, Lifecycle | Android app | Supplies Android compatibility helpers, Compose activity hosting, and lifecycle-aware state. |
+| Navigation Compose | Android app | Handles navigation between the Android app screens. |
+| Room 2.7.1 | Android app | Stores scan metadata in a local SQLite database. |
+| ONNX Runtime Android 1.23.2 | Android app | Runs the exported DRScan model directly on the phone, offline. |
+| KAPT | Android build | Generates Room database code from Kotlin annotations. |
+
+The Android and Windows dependency versions are declared in their Gradle and npm manifests. The Python package versions are recorded in `requirements.txt`; `pip` may also install the transitive packages required by those libraries.
+
 ## Run order
 
 Open **PowerShell** and change to the project folder. Since the Desktop folder may be redirected, use the path where `DRScan` is located. For this setup:
@@ -151,7 +271,7 @@ npm install
 npm run dist:win
 ```
 
-The build script creates an isolated packaging environment, bundles the ONNX model and CPU inference service, builds the UI, and creates `windows-app/release/DRScan Setup 1.1.0.exe`. End users only need to run that installer.
+The build script creates an isolated packaging environment, bundles the ONNX model and CPU inference service, builds the UI, and creates `windows-app/release/DRScan Setup 1.1.1.exe`. End users only need to run that installer.
 
 ## Backend API (Part 1)
 

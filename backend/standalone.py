@@ -1,4 +1,4 @@
-"""Small, frozen-friendly DRScan API using ONNX Runtime (CUDA when available)."""
+"""Small, frozen-friendly DRScan API using ONNX Runtime on the CPU."""
 from __future__ import annotations
 
 import base64
@@ -46,7 +46,13 @@ def _init_db() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id TEXT, patient_name TEXT, age INTEGER,
             created_at TEXT NOT NULL, grade INTEGER NOT NULL, confidence REAL NOT NULL,
             probabilities_json TEXT NOT NULL, recommendation TEXT NOT NULL, explanation TEXT NOT NULL,
-            quality TEXT NOT NULL, quality_reason TEXT NOT NULL, heatmap_base64 TEXT NOT NULL)""")
+            quality TEXT NOT NULL, quality_reason TEXT NOT NULL, heatmap_base64 TEXT NOT NULL,
+            original_image_base64 TEXT, original_image_mime TEXT)""")
+        columns = {row[1] for row in con.execute("PRAGMA table_info(scans)")}
+        if "original_image_base64" not in columns:
+            con.execute("ALTER TABLE scans ADD COLUMN original_image_base64 TEXT")
+        if "original_image_mime" not in columns:
+            con.execute("ALTER TABLE scans ADD COLUMN original_image_mime TEXT")
 
 
 @asynccontextmanager
@@ -135,8 +141,10 @@ async def predict(image: UploadFile = File(...), patient_id: str | None = Form(d
     probabilities = {str(i): round(float(p), 6) for i, p in enumerate(probs)}
     created = datetime.now(timezone.utc).isoformat()
     with _connect_db() as con:
-        cur = con.execute("""INSERT INTO scans (patient_id,patient_name,age,created_at,grade,confidence,probabilities_json,recommendation,explanation,quality,quality_reason,heatmap_base64)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (patient_id, patient_name, age, created, grade, confidence, json.dumps(probabilities), recommendation, explanation, quality["status"], quality["reason"], heat))
+        mime = image.content_type if image.content_type in {"image/png", "image/jpeg"} else "image/jpeg"
+        original = base64.b64encode(raw).decode("ascii")
+        cur = con.execute("""INSERT INTO scans (patient_id,patient_name,age,created_at,grade,confidence,probabilities_json,recommendation,explanation,quality,quality_reason,heatmap_base64,original_image_base64,original_image_mime)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (patient_id, patient_name, age, created, grade, confidence, json.dumps(probabilities), recommendation, explanation, quality["status"], quality["reason"], heat, original, mime))
         scan_id = int(cur.lastrowid)
     return {"scan_id": scan_id, "grade": grade, "grade_name": GRADE_NAMES[grade], "confidence_percent": round(confidence * 100, 2), "probabilities": probabilities,
             "referable": grade >= 2, "recommendation": recommendation, "explanation": explanation, "image_quality": quality, "grad_cam_png_base64": heat, "disclaimer": DISCLAIMER}
@@ -147,7 +155,11 @@ def _serialize(row: sqlite3.Row, include_heat: bool = False) -> dict[str, Any]:
               "grade": row["grade"], "grade_name": GRADE_NAMES[row["grade"]], "confidence_percent": round(row["confidence"] * 100, 2),
               "probabilities": json.loads(row["probabilities_json"]), "referable": row["grade"] >= 2, "recommendation": row["recommendation"],
               "explanation": row["explanation"], "image_quality": {"status": row["quality"], "reason": row["quality_reason"]}}
-    if include_heat: result["grad_cam_png_base64"] = row["heatmap_base64"]
+    if include_heat:
+        result["grad_cam_png_base64"] = row["heatmap_base64"]
+        original = row["original_image_base64"] if "original_image_base64" in row.keys() else None
+        mime = row["original_image_mime"] if "original_image_mime" in row.keys() else None
+        result["original_image_data_url"] = f"data:{mime or 'image/jpeg'};base64,{original}" if original else None
     return result
 
 

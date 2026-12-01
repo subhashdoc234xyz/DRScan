@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require('electron')
+const { app, BrowserWindow, dialog, Menu } = require('electron')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 
@@ -92,6 +92,7 @@ function createWindow() {
     minHeight: 720,
     backgroundColor: '#f8faf9',
     show: false,
+    autoHideMenuBar: true,
     title: 'DRScan',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -100,6 +101,7 @@ function createWindow() {
       sandbox: true,
     },
   })
+  mainWindow.setMenuBarVisibility(false)
   mainWindow.once('ready-to-show', () => mainWindow.show())
   if (isDev) mainWindow.loadURL('http://127.0.0.1:5173')
   else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
@@ -130,7 +132,10 @@ function stopBackend() {
   }, 2500).unref()
 }
 
-app.whenReady().then(boot)
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
+  return boot()
+})
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', (event) => {
   if (shuttingDown) return

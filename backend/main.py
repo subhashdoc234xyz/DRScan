@@ -61,9 +61,16 @@ def _init_db() -> None:
                 explanation TEXT NOT NULL,
                 quality TEXT NOT NULL,
                 quality_reason TEXT NOT NULL,
-                heatmap_base64 TEXT NOT NULL
+                heatmap_base64 TEXT NOT NULL,
+                original_image_base64 TEXT,
+                original_image_mime TEXT
             )"""
         )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(scans)")}
+        if "original_image_base64" not in columns:
+            connection.execute("ALTER TABLE scans ADD COLUMN original_image_base64 TEXT")
+        if "original_image_mime" not in columns:
+            connection.execute("ALTER TABLE scans ADD COLUMN original_image_mime TEXT")
 
 
 def _quality_check(image_bgr: np.ndarray) -> dict[str, str]:
@@ -126,6 +133,9 @@ def _serialize_scan(row: sqlite3.Row, *, include_heatmap: bool = False) -> dict[
     }
     if include_heatmap:
         result["grad_cam_png_base64"] = row["heatmap_base64"]
+        original = row["original_image_base64"] if "original_image_base64" in row.keys() else None
+        mime = row["original_image_mime"] if "original_image_mime" in row.keys() else None
+        result["original_image_data_url"] = f"data:{mime or 'image/jpeg'};base64,{original}" if original else None
     return result
 
 
@@ -209,6 +219,8 @@ async def predict(
     if not success:
         raise HTTPException(status_code=500, detail="Could not encode Grad-CAM heatmap")
     heatmap_base64 = base64.b64encode(encoded.tobytes()).decode("ascii")
+    original_image_base64 = base64.b64encode(raw).decode("ascii")
+    original_image_mime = image.content_type if image.content_type in {"image/png", "image/jpeg"} else "image/jpeg"
     created_at = datetime.now(timezone.utc).isoformat()
 
     with _connect_db() as connection:
@@ -216,8 +228,8 @@ async def predict(
             """INSERT INTO scans (
                 patient_id, patient_name, age, created_at, grade, confidence,
                 probabilities_json, recommendation, explanation, quality,
-                quality_reason, heatmap_base64
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                quality_reason, heatmap_base64, original_image_base64, original_image_mime
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 patient_id,
                 patient_name,
@@ -231,6 +243,8 @@ async def predict(
                 quality["status"],
                 quality["reason"],
                 heatmap_base64,
+                original_image_base64,
+                original_image_mime,
             ),
         )
         scan_id = int(cursor.lastrowid)
