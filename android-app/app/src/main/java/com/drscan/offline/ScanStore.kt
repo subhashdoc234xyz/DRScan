@@ -36,6 +36,7 @@ interface ScanDao {
     @Query("SELECT * FROM scans ORDER BY timestamp DESC") fun observeAll(): Flow<List<ScanEntity>>
     @Query("SELECT * FROM scans WHERE id = :id") suspend fun byId(id: Long): ScanEntity?
     @Query("DELETE FROM scans WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM scans") suspend fun deleteAll()
 }
 
 @Database(entities = [ScanEntity::class], version = 1, exportSchema = false)

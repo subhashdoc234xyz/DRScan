@@ -29,6 +29,7 @@ __pycache__/
 /windows-app/backend-dist/
 /windows-app/backend-build/
 /windows-app/backend-build-venv/
+/android-app/.kotlin/
 local.properties
 *.apk
 *.aab

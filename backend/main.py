@@ -275,6 +275,14 @@ def history(limit: int = 100, offset: int = 0) -> dict[str, Any]:
     return {"items": [_serialize_scan(row) for row in rows], "limit": limit, "offset": offset}
 
 
+@app.delete("/history")
+def clear_history() -> dict[str, int]:
+    with _connect_db() as connection:
+        deleted = connection.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+        connection.execute("DELETE FROM scans")
+    return {"deleted": deleted}
+
+
 @app.get("/history/{scan_id}")
 def history_item(scan_id: int) -> dict[str, Any]:
     with _connect_db() as connection:

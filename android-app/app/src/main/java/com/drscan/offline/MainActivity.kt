@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
@@ -169,6 +170,7 @@ private fun DrScanApp(
     var result by remember { mutableStateOf<ResultState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -260,12 +262,30 @@ private fun DrScanApp(
                 }
                 Page.History -> {
                     val selected = selectedScan
-                    if (selected == null) HistoryView(scans) { selectedScan = it }
+                    if (selected == null) HistoryView(scans, onClear = { confirmClearHistory = true }) { selectedScan = it }
                     else ScanDetailView(selected) { selectedScan = null }
                 }
                 Page.Settings -> SettingsView(themeMode, onThemeChange)
             }
         }
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear scan history?") },
+            text = { Text("This permanently removes all saved scans and their images from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    scope.launch(Dispatchers.IO) {
+                        db.scans().deleteAll()
+                        File(context.filesDir, "scans").deleteRecursively()
+                    }
+                }) { Text("Clear history", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -458,7 +478,7 @@ private fun ResultView(state: ResultState, onNew: () -> Unit) {
 }
 
 @Composable
-private fun HistoryView(scans: List<ScanEntity>, onOpen: (ScanEntity) -> Unit) {
+private fun HistoryView(scans: List<ScanEntity>, onClear: () -> Unit, onOpen: (ScanEntity) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -467,6 +487,9 @@ private fun HistoryView(scans: List<ScanEntity>, onOpen: (ScanEntity) -> Unit) {
             }
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
                 Text("${scans.size} scans", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+            if (scans.isNotEmpty()) {
+                IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear scan history", tint = MaterialTheme.colorScheme.error) }
             }
         }
         if (scans.isEmpty()) {
