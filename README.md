@@ -1,5 +1,7 @@
 # DRScan: diabetic retinopathy grading
 
+<p align="center"><img src="windows-app/src/assets/retina-eye.png" alt="Animated-eye artwork used on the DRScan landing page" width="380"></p>
+
 This project trains an EfficientNet-B0 model to classify fundus photographs into diabetic retinopathy grades 0–4. It uses the Python virtual environment in `venv/` and the NVIDIA GPU through CUDA-enabled PyTorch.
 
 ## Project layout
@@ -132,10 +134,10 @@ deactivate
 
 The Windows installer is standalone: it bundles the same EfficientNet-B0 CNN as an ONNX model and runs inference with ONNX Runtime on the CPU only. It does not need the project `venv/`, a separate Python installation, NVIDIA drivers, or CUDA. Scan history is stored in the current Windows user's DRScan app data folder. The desktop app opens its landing page first and then enters the screening workspace.
 
-To build the installer from the project root, use Windows PowerShell with Python 3.11 and Node.js installed:
+To build the installer, open PowerShell and run these commands. The build requires Python 3.11 and Node.js; Python is used only to package the local CPU inference engine. The installed app does not require Python or CUDA.
 
 ```powershell
-cd .\windows-app
+cd "$env:USERPROFILE\Desktop\DRScan\windows-app"
 npm install
 npm run dist:win
 ```
@@ -251,7 +253,14 @@ python .\src\export_mobile.py
 
 The exporter wraps the checkpoint with fixed Gaussian Ben Graham contrast enhancement and ImageNet normalization, exports an opset 17 ONNX model with logits and final convolution feature maps, writes classifier weights for the on-device CAM, and compares the exported model against PyTorch on 20 held-out test images from `data/processed/`. It copies `drscan.onnx` and `classifier_weights.json` into `android-app/app/src/main/assets/`. The export check currently reports **20/20 (100%) prediction matches**.
 
-The Android build requires JDK 21, Android SDK Platform 36, Build-Tools 36.0.0, and Platform-Tools. In PowerShell, select the installed JDK and build from the Android app folder:
+### Build with Android Studio
+
+1. Open Android Studio and choose **Open**.
+2. Select the `android-app` folder inside `DRScan` (for example, `C:\Users\Sanjai.S\Desktop\DRScan\android-app`).
+3. If prompted, set the Gradle JDK to JDK 21. Make sure Android SDK Platform 36, Build-Tools 36.0.0, and Platform-Tools are installed, then let Gradle sync finish.
+4. To build from Android Studio, choose **Build → Build Bundle(s) / APK(s) → Build APK(s)**. Android Studio will show a notification with a link to the generated APK.
+
+You can also build the same debug APK from Android Studio's Terminal or PowerShell. Set the JDK and SDK paths, then run:
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
@@ -269,6 +278,6 @@ cd "$env:USERPROFILE\Desktop\DRScan\android-app"
 .\gradlew.bat assembleDebug
 ```
 
-The debug APK is written to `android-app/app/build/outputs/apk/debug/app-debug.apk`. This build completed successfully; the APK is about 55.9 MB and includes both model assets and ONNX Runtime native libraries. The packaged manifest has no Internet permission. To install it on a connected Android phone with USB debugging enabled, run `adb install -r .\app\build\outputs\apk\debug\app-debug.apk` from the `android-app` directory (Android Studio's SDK Manager installs `adb` with Platform-Tools). The app loads its model once at startup and performs scans on a background thread. Its result screen shows the measured inference time for each scan. No Android phone was connected during this build task, so a device-wide average prediction time has not been measured here.
+The debug APK is written to `android-app/app/build/outputs/apk/debug/app-debug.apk`. It includes the ONNX model and ONNX Runtime native libraries; the packaged manifest has no Internet permission. To install it on a connected Android phone with USB debugging enabled, run `adb install -r .\app\build\outputs\apk\debug\app-debug.apk` from the `android-app` directory (Android Studio's SDK Manager installs `adb` with Platform-Tools). The first launch shows the animated welcome page; tap **Open DRScan** to enter the scanner. The app loads its model once at startup and performs scans on a background thread. Its result screen shows the measured inference time for each scan. No Android phone was connected during this build task, so a device-wide average prediction time has not been measured here.
 
 The model produces screening support only; results are not a diagnosis. A qualified eye specialist should confirm findings and determine care.
