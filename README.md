@@ -1,8 +1,17 @@
 # DRScan: diabetic retinopathy grading
 
-<p align="center"><img src="windows-app/src/assets/retina-eye.png" alt="Animated-eye artwork used on the DRScan landing page" width="380"></p>
+<p align="center"><img src="docs/assets/drscan-retina-lens-hero.png" alt="DRScan retinal lens hero banner for explainable diabetic retinopathy screening" width="900"></p>
 
 This project trains an EfficientNet-B0 model to classify fundus photographs into diabetic retinopathy grades 0–4. It uses the Python virtual environment in `venv/` and the NVIDIA GPU through CUDA-enabled PyTorch.
+
+## Current model checkpoint
+
+`models/drscan_effnet_b0.pth` contains the weights saved from **epoch 12**, selected because it had the highest validation quadratic weighted kappa (QWK).
+
+- **Validation accuracy:** 78.42% at epoch 12
+- **Validation QWK:** 0.853872 at epoch 12
+
+These are results on the validation split, not a final held-out test score or a guarantee for a new image. Epoch 20 had a higher validation accuracy (79.78%) but a lower QWK (0.828114), so epoch 12 remains the saved checkpoint because training selects by QWK.
 
 ## Project layout
 
@@ -91,7 +100,7 @@ After each epoch, the script reports training loss, validation loss, validation 
 The script compares validation QWK after every epoch and saves a new checkpoint whenever an epoch beats the previous best. To see the highest QWK row in the log, run this in the activated environment from the project folder:
 
 ```powershell
-python -c "import pandas as pd; d=pd.read_csv('results/training_log.csv'); r=d.loc[d.val_qwk.idxmax()]; print(r[['epoch','val_qwk']])"
+python -c "import pandas as pd; d=pd.read_csv('results/training_log.csv'); r=d.loc[d.val_qwk.idxmax()]; print(r[['epoch','val_accuracy','val_qwk']])"
 ```
 
 To read the epoch and QWK recorded inside the saved checkpoint:
