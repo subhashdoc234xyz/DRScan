@@ -9,16 +9,44 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MedicalInformation
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,146 +54,588 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.text.DateFormat
 import java.util.Date
-import org.json.JSONArray
+import kotlin.math.max
+
+private val ClinicalGreen = Color(0xFF006948)
+private val ClinicalMint = Color(0xFF97F5CC)
+private val GradeNames = listOf("No DR", "Mild", "Moderate", "Severe", "Proliferative")
+private const val PREFS = "drscan_preferences"
+private const val THEME_KEY = "theme_mode"
 
 class MainActivity : ComponentActivity() {
     private lateinit var inference: DrScanInference
     private lateinit var db: ScanDatabase
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         inference = DrScanInference(this)
         db = ScanDatabase.get(this)
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF166B69), secondary = androidx.compose.ui.graphics.Color(0xFF43A99D))) { DrScanApp(inference, db) } }
+        setContent {
+            val context = LocalContext.current
+            val preferences = remember { context.getSharedPreferences(PREFS, MODE_PRIVATE) }
+            var themeMode by remember { mutableStateOf(preferences.getString(THEME_KEY, "system") ?: "system") }
+            val dark = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            DrScanTheme(dark) {
+                DrScanApp(
+                    model = inference,
+                    db = db,
+                    themeMode = themeMode,
+                    onThemeChange = { mode ->
+                        themeMode = mode
+                        preferences.edit().putString(THEME_KEY, mode).apply()
+                    },
+                )
+            }
+        }
     }
-    override fun onDestroy() { if (::inference.isInitialized) inference.close(); super.onDestroy() }
+
+    override fun onDestroy() {
+        if (::inference.isInitialized) inference.close()
+        super.onDestroy()
+    }
 }
 
-private enum class Page { Home, History, Settings }
-private data class ResultState(val image: Bitmap, val prediction: Prediction, val patientId: String, val patientName: String, val age: Int?)
+@Composable
+private fun DrScanTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val colors = if (dark) darkColorScheme(
+        primary = Color(0xFF68DBA9), onPrimary = Color(0xFF003824),
+        secondary = Color(0xFF97F5CC), onSecondary = Color(0xFF003824),
+        background = Color(0xFF0B1712), onBackground = Color(0xFFEAF1EC),
+        surface = Color(0xFF12211B), onSurface = Color(0xFFEAF1EC),
+        surfaceVariant = Color(0xFF20342B), onSurfaceVariant = Color(0xFFC0D0C7),
+        outline = Color(0xFF81958A), error = Color(0xFFFFB4AB),
+    ) else lightColorScheme(
+        primary = ClinicalGreen, onPrimary = Color.White,
+        secondary = Color(0xFF006C4E), onSecondary = Color.White,
+        background = Color(0xFFF8F9FF), onBackground = Color(0xFF121C2A),
+        surface = Color.White, onSurface = Color(0xFF121C2A),
+        surfaceVariant = Color(0xFFEFF4FF), onSurfaceVariant = Color(0xFF3D4A42),
+        outline = Color(0xFF6D7A72), error = Color(0xFFBA1A1A),
+    )
+    MaterialTheme(colorScheme = colors, content = content)
+}
+
+private enum class Page(val label: String) { Home("Home"), History("History"), Settings("Settings") }
+private data class ResultState(val image: Bitmap, val prediction: Prediction)
 
 @Composable
-private fun DrScanApp(model: DrScanInference, db: ScanDatabase) {
+private fun DrScanApp(
+    model: DrScanInference,
+    db: ScanDatabase,
+    themeMode: String,
+    onThemeChange: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scans by db.scans().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     var page by remember { mutableStateOf(Page.Home) }
+    var selectedScan by remember { mutableStateOf<ScanEntity?>(null) }
     var patientId by remember { mutableStateOf("") }
     var patientName by remember { mutableStateOf("") }
     var ageText by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<ResultState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            busy = true; error = null
-            val pid = patientId; val pname = patientName; val age = ageText.toIntOrNull()
+            busy = true
+            error = null
+            val id = patientId.trim()
+            val name = patientName.trim()
+            val age = ageText.toIntOrNull()?.takeIf { it in 0..120 }
             scope.launch {
                 try {
-                    val pair = withContext(Dispatchers.IO) {
-                        val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: error("Could not open image")
+                    val (original, prediction) = withContext(Dispatchers.IO) {
+                        val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            ?: error("Could not open image")
                         bitmap to model.predict(bitmap)
                     }
-                    val (original, prediction) = pair
-                    val dir = File(context.filesDir, "scans").apply { mkdirs() }
-                    val originalFile = File(dir, "${System.currentTimeMillis()}_original.jpg")
-                    val heatFile = File(dir, "${System.currentTimeMillis()}_heatmap.jpg")
+                    val now = System.currentTimeMillis()
+                    val directory = File(context.filesDir, "scans").apply { mkdirs() }
+                    val originalFile = File(directory, "${now}_original.jpg")
+                    val heatFile = File(directory, "${now}_heatmap.jpg")
+                    val (recommendation, explanation) = recommendation(prediction.grade)
                     withContext(Dispatchers.IO) {
                         FileOutputStream(originalFile).use { original.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                         FileOutputStream(heatFile).use { prediction.heatmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                        val gradeName = listOf("No DR", "Mild", "Moderate", "Severe", "Proliferative")[prediction.grade]
-                        val (recommendation, explanation) = recommendation(prediction.grade, gradeName)
-                        val probs = JSONArray().also { a -> prediction.probabilities.forEach { a.put(it.toDouble()) } }.toString()
-                        db.scans().insert(ScanEntity(patientId = pid, patientName = pname, age = age, timestamp = System.currentTimeMillis(), grade = prediction.grade, confidence = prediction.confidence, probabilities = probs, referable = prediction.grade >= 2, recommendation = recommendation, explanation = explanation, quality = prediction.quality, qualityReason = prediction.qualityReason, originalPath = originalFile.absolutePath, heatmapPath = heatFile.absolutePath))
+                        val probabilities = JSONArray().also { array -> prediction.probabilities.forEach { array.put(it.toDouble()) } }.toString()
+                        db.scans().insert(
+                            ScanEntity(
+                                patientId = id,
+                                patientName = name,
+                                age = age,
+                                timestamp = now,
+                                grade = prediction.grade,
+                                confidence = prediction.confidence,
+                                probabilities = probabilities,
+                                referable = prediction.grade >= 2,
+                                recommendation = recommendation,
+                                explanation = explanation,
+                                quality = prediction.quality,
+                                qualityReason = prediction.qualityReason,
+                                originalPath = originalFile.absolutePath,
+                                heatmapPath = heatFile.absolutePath,
+                            ),
+                        )
                     }
-                    result = ResultState(original, prediction, pid, pname, age)
-                } catch (t: Throwable) { error = t.message ?: "Prediction failed" }
-                finally { busy = false }
+                    result = ResultState(original, prediction)
+                } catch (failure: Throwable) {
+                    error = failure.message ?: "Prediction failed"
+                } finally {
+                    busy = false
+                }
             }
         }
     }
-    Scaffold(bottomBar = { NavigationBar { Page.entries.forEach { item -> NavigationBarItem(selected = page == item, onClick = { page = item; result = null }, icon = { Text(when (item) { Page.Home -> "◉"; Page.History -> "▤"; Page.Settings -> "⚙" }) }, label = { Text(item.name) }) } } }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("DRScan", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Offline diabetic retinopathy screening support", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(18.dp))
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp) {
+                Page.entries.forEach { item ->
+                    val icon = when (item) {
+                        Page.Home -> Icons.Filled.Home
+                        Page.History -> Icons.Filled.History
+                        Page.Settings -> Icons.Filled.Settings
+                    }
+                    NavigationBarItem(
+                        selected = page == item && selectedScan == null,
+                        onClick = { page = item; selectedScan = null; result = null },
+                        icon = { Icon(icon, contentDescription = item.label) },
+                        label = { Text(item.label) },
+                    )
+                }
+            }
+        },
+    ) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets),
+        ) {
+            AppHeader()
             when (page) {
-                Page.Home -> if (result != null) ResultView(result!!, onNew = { result = null }) else HomeView(patientId, { patientId = it }, patientName, { patientName = it }, ageText, { ageText = it }, busy, error, { picker.launch("image/*") })
-                Page.History -> HistoryView(scans)
-                Page.Settings -> SettingsView(model)
+                Page.Home -> {
+                    val currentResult = result
+                    if (currentResult == null) {
+                        HomeView(
+                            patientId, { patientId = it }, patientName, { patientName = it }, ageText, { ageText = it },
+                            busy, error, onChoose = { picker.launch("image/*") },
+                        )
+                    } else {
+                        ResultView(currentResult, onNew = { result = null; patientId = ""; patientName = ""; ageText = "" })
+                    }
+                }
+                Page.History -> {
+                    val selected = selectedScan
+                    if (selected == null) HistoryView(scans) { selectedScan = it }
+                    else ScanDetailView(selected) { selectedScan = null }
+                }
+                Page.Settings -> SettingsView(themeMode, onThemeChange)
             }
         }
     }
 }
 
 @Composable
-private fun HomeView(patientId: String, setId: (String) -> Unit, patientName: String, setName: (String) -> Unit, age: String, setAge: (String) -> Unit, busy: Boolean, error: String?, choose: () -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("New scan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(patientId, setId, label = { Text("Patient ID (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(patientName, setName, label = { Text("Patient name (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(age, setAge, label = { Text("Age (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(onClick = choose, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text(if (busy) "Analyzing on this device…" else "Choose fundus image") }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-        Card { Text("Screening support only. A qualified eye specialist must confirm findings and determine care.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
+private fun AppHeader() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
+                .background(Brush.linearGradient(listOf(ClinicalGreen, Color(0xFF00855D)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.MedicalInformation, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Column(Modifier.padding(start = 11.dp).weight(1f)) {
+            Text("DRScan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Retinal screening support", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CloudOff, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                Text("OFFLINE", Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeView(
+    patientId: String, setId: (String) -> Unit,
+    patientName: String, setName: (String) -> Unit,
+    age: String, setAge: (String) -> Unit,
+    busy: Boolean, error: String?, onChoose: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Card(
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF073B2D)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF073B2D), Color(0xFF006948), Color(0xFF00855D)))).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Surface(color = Color.White.copy(alpha = .13f), shape = CircleShape) {
+                    Text("PRIVATE · ON-DEVICE AI", Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = ClinicalMint, fontWeight = FontWeight.Bold)
+                }
+                Text("A clearer view of retinal health", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Review a fundus image with screening support and a visual focus map.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .82f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroTag("5 grades")
+                    HeroTag("384 × 384")
+                    HeroTag("No cloud upload")
+                }
+            }
+        }
+
+        Text("New screening", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Person, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.padding(start = 9.dp)) {
+                        Text("Patient details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Optional · saved with this scan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                OutlinedTextField(patientId, setId, label = { Text("Patient ID") }, placeholder = { Text("e.g. DR-2048") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                OutlinedTextField(patientName, setName, label = { Text("Patient name") }, placeholder = { Text("Enter patient name") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                OutlinedTextField(age, setAge, label = { Text("Age") }, placeholder = { Text("Age in years") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                Button(
+                    onClick = onChoose,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    else Icon(Icons.Filled.AddPhotoAlternate, null)
+                    Text(if (busy) "Analyzing on this device…" else "Choose fundus image", Modifier.padding(start = 9.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Screening support only. A qualified eye specialist must confirm findings and determine care.", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun HeroTag(text: String) {
+    Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(50)) {
+        Text(text, Modifier.padding(horizontal = 9.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
     }
 }
 
 @Composable
 private fun ResultView(state: ResultState, onNew: () -> Unit) {
     var showHeat by remember { mutableStateOf(true) }
-    val p = state.prediction
-    val names = listOf("No DR", "Mild", "Moderate", "Severe", "Proliferative")
-    val (rec, exp) = recommendation(p.grade, names[p.grade])
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Scan result", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Image((if (showHeat) p.heatmap else state.image).asImageBitmap(), null, Modifier.fillMaxWidth().heightIn(max = 340.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) { Text(if (showHeat) "CAM heatmap" else "Original image", Modifier.weight(1f)); Switch(showHeat, { showHeat = it }) }
-        Text("Grade ${p.grade}: ${names[p.grade]}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Confidence: ${"%.1f".format(p.confidence * 100)}%   •   ${if (p.grade >= 2) "Referable" else "Not referable"}")
-        Text("Image quality: ${p.quality} — ${p.qualityReason}")
-        p.probabilities.forEachIndexed { i, v -> Text("${names[i]}: ${"%.1f".format(v * 100)}%") }
-        Text(rec, fontWeight = FontWeight.Medium)
-        Text(exp)
-        Text("Inference: ${p.elapsedMs} ms", style = MaterialTheme.typography.bodySmall)
-        Text("DRScan is a screening support tool and does not replace diagnosis by a qualified eye specialist.", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = onNew, modifier = Modifier.fillMaxWidth()) { Text("New scan") }
+    val prediction = state.prediction
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Screening result", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        ImagePanel(if (showHeat) prediction.heatmap else state.image, "${if (showHeat) "AI focus map" else "Original fundus image"}")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (showHeat) "AI focus map" else "Original image", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(showHeat, { showHeat = it })
+        }
+        GradeHeader(prediction.grade, prediction.confidence, prediction.grade >= 2)
+        DetailCard("Image quality", prediction.quality, prediction.qualityReason, if (prediction.quality == "Good") Icons.Filled.CheckCircle else Icons.Filled.Warning)
+        ProbabilityCard(prediction.probabilities)
+        val (recommend, explain) = recommendation(prediction.grade)
+        TextBlock("What this means", explain)
+        TextBlock("Recommended next step", recommend)
+        Text("Inference time: ${prediction.elapsedMs} ms", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DisclaimerCard()
+        Button(onClick = onNew, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) { Text("Start another scan") }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
 @Composable
-private fun HistoryView(scans: List<ScanEntity>) {
-    if (scans.isEmpty()) { Text("No scans saved yet. Completed scans are stored on this device."); return }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(scans, key = { it.id }) { scan ->
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${scan.patientName.ifBlank { scan.patientId.ifBlank { "Scan ${scan.id}" } }} — Grade ${scan.grade}: ${listOf("No DR", "Mild", "Moderate", "Severe", "Proliferative")[scan.grade]}", fontWeight = FontWeight.SemiBold)
-                Text("${DateFormat.getDateTimeInstance().format(Date(scan.timestamp))} • ${"%.1f".format(scan.confidence * 100)}% confidence • Quality ${scan.quality}")
-                Text("${scan.recommendation}", style = MaterialTheme.typography.bodySmall)
-            } }
+private fun HistoryView(scans: List<ScanEntity>, onOpen: (ScanEntity) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Scan history", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Open a scan to review images and full results.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
+                Text("${scans.size} scans", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (scans.isEmpty()) {
+            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Filled.History, null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(12.dp))
+                Text("Your scans will appear here", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Complete a scan to create a private history record.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(scans, key = { it.id }) { scan -> HistoryCard(scan, onClick = { onOpen(scan) }) }
+            }
         }
     }
 }
 
 @Composable
-private fun SettingsView(model: DrScanInference) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Offline Mode – AI runs on this device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("No backend connection is used. Images and scan history stay in app-private storage.")
-            Text("Model version: ${model.modelVersion}")
-            Text("Model size: ${"%.2f".format(model.modelSizeBytes / 1024.0 / 1024.0)} MB")
-        } }
-        Text("DRScan provides screening support and is not a medical diagnosis.")
+private fun HistoryCard(scan: ScanEntity, onClick: () -> Unit) {
+    val thumb by produceState<Bitmap?>(initialValue = null, scan.originalPath) {
+        value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.originalPath, 180, 180) }
+    }
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (thumb != null) Image(thumb!!.asImageBitmap(), null, Modifier.size(82.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+            else Box(Modifier.size(82.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Image, null, tint = MaterialTheme.colorScheme.primary) }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(scan.patientName.ifBlank { "Unnamed patient" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("ID: ${scan.patientId.ifBlank { "Not provided" }}  ·  Age: ${scan.age?.toString() ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(scan.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GradePill(scan.grade)
+                    Text("${"%.1f".format(scan.confidence * 100)}%", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (scan.referable) "Referable" else "Routine", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall, color = if (scan.referable) Color(0xFFD97035) else MaterialTheme.colorScheme.primary)
+                }
+            }
+            Icon(Icons.Filled.ChevronRight, "Open scan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
-private fun recommendation(grade: Int, gradeName: String): Pair<String, String> = when (grade) {
+@Composable
+private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
+    var showHeat by remember { mutableStateOf(true) }
+    val original by produceState<Bitmap?>(initialValue = null, scan.originalPath) {
+        value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.originalPath, 1280, 1280) }
+    }
+    val heatmap by produceState<Bitmap?>(initialValue = null, scan.heatmapPath) {
+        value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.heatmapPath, 1280, 1280) }
+    }
+    val probs = remember(scan.probabilities) {
+        runCatching {
+            val array = JSONArray(scan.probabilities)
+            FloatArray(array.length()) { array.getDouble(it).toFloat() }
+        }.getOrElse { FloatArray(5) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back to scan history") }
+            Column(Modifier.padding(start = 4.dp)) {
+                Text("Scan details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(scan.timestamp))}  ·  #${scan.id}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            GradeHeader(scan.grade, scan.confidence, scan.referable)
+            val selected = if (showHeat) heatmap else original
+            if (selected != null) ImagePanel(selected, if (showHeat) "AI focus map" else "Original fundus image")
+            else Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(showHeat, { showHeat = it })
+            }
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Patient details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    DetailLine(Icons.Filled.Person, "Patient name", scan.patientName.ifBlank { "Not provided" })
+                    DetailLine(Icons.Filled.Badge, "Patient ID", scan.patientId.ifBlank { "Not provided" })
+                    DetailLine(Icons.Filled.CalendarMonth, "Age", scan.age?.let { "$it years" } ?: "Not provided")
+                }
+            }
+            DetailCard("Image quality: ${scan.quality}", scan.quality, scan.qualityReason, if (scan.quality == "Good") Icons.Filled.CheckCircle else Icons.Filled.Warning)
+            ProbabilityCard(probs)
+            TextBlock("Full explanation", scan.explanation)
+            TextBlock("Recommendation", scan.recommendation)
+            DisclaimerCard()
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun GradeHeader(grade: Int, confidence: Float, referable: Boolean) {
+    val accent = gradeColor(grade)
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(accent.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
+                Text(grade.toString(), style = MaterialTheme.typography.headlineSmall, color = accent, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("${GradeNames[grade]} · Grade $grade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("${"%.1f".format(confidence * 100)}% confidence", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = CircleShape, color = if (referable) Color(0xFFFFE8DC) else MaterialTheme.colorScheme.secondaryContainer) {
+                Text(if (referable) "REFERABLE" else "ROUTINE", Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelSmall, color = if (referable) Color(0xFF9C481E) else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradePill(grade: Int) {
+    Surface(shape = CircleShape, color = gradeColor(grade).copy(alpha = .13f)) {
+        Text("Grade $grade · ${GradeNames[grade]}", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = gradeColor(grade), fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ImagePanel(bitmap: Bitmap, label: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 7.dp))
+        Image(bitmap.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF07130F)), contentScale = ContentScale.Fit)
+    }
+}
+
+@Composable
+private fun ProbabilityCard(probabilities: FloatArray) {
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Text("Grade probabilities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            GradeNames.forEachIndexed { index, name ->
+                val value = probabilities.getOrElse(index) { 0f }.coerceIn(0f, 1f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("$index · $name", Modifier.width(125.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LinearProgressIndicator(progress = { value }, modifier = Modifier.weight(1f).height(8.dp).clip(CircleShape), color = gradeColor(index), trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                    Text("${"%.1f".format(value * 100)}%", Modifier.width(54.dp).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextBlock(title: String, body: String) {
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun DetailCard(title: String, value: String, reason: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
+            Icon(icon, null, tint = if (value == "Good") MaterialTheme.colorScheme.primary else Color(0xFFD97035), modifier = Modifier.padding(top = 2.dp))
+            Column(Modifier.padding(start = 11.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Text(label, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun DisclaimerCard() {
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary)
+            Text("DRScan is a screening support tool and does not replace diagnosis by a qualified eye specialist.", Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SettingsView(themeMode: String, onThemeChange: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Choose a comfortable look for DRScan.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Appearance", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                ThemeOption("system", "Use device setting", "Follow your phone’s light or dark setting", Icons.Filled.Brightness6, themeMode, onThemeChange)
+                ThemeOption("light", "Light", "Bright clinical surfaces", Icons.Filled.LightMode, themeMode, onThemeChange)
+                ThemeOption("dark", "Dark", "Low-light viewing", Icons.Filled.Settings, themeMode, onThemeChange)
+            }
+        }
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Filled.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text("Private on this device", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("AI inference and saved scan history stay in this app. DRScan works offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(mode: String, title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: String, onSelect: (String) -> Unit) {
+    val active = selected == mode
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable { onSelect(mode) },
+        shape = RoundedCornerShape(15.dp),
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .62f) else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f)),
+    ) {
+        Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            RadioButton(selected = active, onClick = { onSelect(mode) })
+        }
+    }
+}
+
+private fun recommendation(grade: Int): Pair<String, String> = when (grade) {
     0 -> "No diabetic retinopathy signs were detected by this screening model. Continue routine eye examinations as advised by an eye-care professional." to "The model assigned the image to grade 0, which represents no visible diabetic retinopathy in this grading scheme."
     1 -> "Arrange routine follow-up with an eye-care professional and continue recommended diabetes eye screening." to "The model assigned the image to grade 1, which represents mild signs in this grading scheme."
-    else -> "Please arrange a timely assessment with a qualified eye specialist. A specialist can confirm the findings and advise on care." to "The model assigned the image to grade $grade ($gradeName). Grades 2-4 are flagged as referable for specialist review."
+    else -> "Please arrange a timely assessment with a qualified eye specialist. A specialist can confirm the findings and advise on care." to "The model assigned the image to grade $grade (${GradeNames[grade]}). Grades 2-4 are flagged as referable for specialist review."
+}
+
+private fun gradeColor(grade: Int): Color = when (grade) {
+    0 -> Color(0xFF16845B)
+    1 -> Color(0xFF708F2B)
+    2 -> Color(0xFFBC7A21)
+    3 -> Color(0xFFD45D32)
+    else -> Color(0xFFB93847)
+}
+
+private fun decodeSampledBitmap(path: String, requestedWidth: Int, requestedHeight: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= requestedWidth && bounds.outHeight / (sample * 2) >= requestedHeight) sample *= 2
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = max(1, sample); inPreferredConfig = Bitmap.Config.ARGB_8888 })
 }
