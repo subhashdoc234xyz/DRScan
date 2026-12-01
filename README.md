@@ -78,6 +78,22 @@ After each epoch, the script reports training loss, validation loss, validation 
 - `results\preprocessing_examples.png`: one before/after example for each grade.
 - `data\test_split.csv`: held-out test examples; use only for final evaluation after model selection.
 
+### Check which epoch produced the saved model
+
+The script compares validation QWK after every epoch and saves a new checkpoint whenever an epoch beats the previous best. To see the highest QWK row in the log, run this in the activated environment from the project folder:
+
+```powershell
+python -c "import pandas as pd; d=pd.read_csv('results/training_log.csv'); r=d.loc[d.val_qwk.idxmax()]; print(r[['epoch','val_qwk']])"
+```
+
+To read the epoch and QWK recorded inside the saved checkpoint:
+
+```powershell
+python -c "import torch; c=torch.load('models/drscan_effnet_b0.pth', map_location='cpu', weights_only=False); print('epoch:', c['epoch'], 'QWK:', c['val_qwk'])"
+```
+
+The checkpoint values should match the row with the highest `val_qwk` in `training_log.csv`. For the training run already completed, that was epoch 12 (QWK about 0.853872).
+
 ## Re-run from a fresh terminal
 
 Each time you open a new PowerShell window, activate the environment again:
