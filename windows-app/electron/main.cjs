@@ -7,6 +7,8 @@ let backendProcess
 let shuttingDown = false
 const isDev = !app.isPackaged
 const developmentRoot = path.resolve(__dirname, '..', '..')
+const backendPort = app.isPackaged ? 18765 : 8000
+process.env.DRSCAN_API_PORT = String(backendPort)
 
 function findProjectRoot() {
   if (isDev) return developmentRoot
@@ -31,14 +33,14 @@ function backendCwd() {
   return findProjectRoot() || process.resourcesPath
 }
 
-async function waitForBackend(timeoutMs = 90000) {
+async function waitForBackend(timeoutMs = 90000, port = 8000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (backendProcess && backendProcess.exitCode !== null) {
       throw new Error(`Backend exited with code ${backendProcess.exitCode}`)
     }
     try {
-      const response = await fetch('http://127.0.0.1:8000/health', { signal: AbortSignal.timeout(1800) })
+      const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1800) })
       if (response.ok) return await response.json()
     } catch (_) {}
     await new Promise((resolve) => setTimeout(resolve, 700))
@@ -47,6 +49,29 @@ async function waitForBackend(timeoutMs = 90000) {
 }
 
 async function startBackend() {
+  if (app.isPackaged) {
+    const backendExe = path.join(process.resourcesPath, 'drscan-backend', 'drscan-backend.exe')
+    if (!require('node:fs').existsSync(backendExe)) {
+      throw new Error('The bundled DRScan inference engine is missing. Reinstall DRScan using the latest installer.')
+    }
+    const historyDb = path.join(app.getPath('userData'), 'history.sqlite3')
+    if (!require('node:fs').existsSync(historyDb)) {
+      const oldDbCandidates = [
+        path.join(app.getPath('home'), 'Desktop', 'DRScan', 'backend', 'drscan_history.sqlite3'),
+        path.join(app.getPath('home'), 'OneDrive', 'Desktop', 'DRScan', 'backend', 'drscan_history.sqlite3'),
+      ]
+      const oldDb = oldDbCandidates.find((candidate) => require('node:fs').existsSync(candidate))
+      if (oldDb) require('node:fs').copyFileSync(oldDb, historyDb)
+    }
+    backendProcess = spawn(backendExe, [], {
+      cwd: path.dirname(backendExe),
+      windowsHide: true,
+      stdio: 'ignore',
+      env: { ...process.env, DRSCAN_DB_PATH: historyDb, DRSCAN_PORT: String(backendPort) },
+    })
+    backendProcess.on('error', (error) => console.error('Could not start the bundled DRScan engine:', error))
+    return waitForBackend(90000, backendPort)
+  }
   const python = pythonExecutable()
   if (!python) throw new Error('Could not find Desktop\\DRScan with backend, model, and venv. Set DRSCAN_PROJECT_ROOT if you moved the project folder.')
   backendProcess = spawn(python, ['-m', 'uvicorn', 'backend.main:app', '--host', '127.0.0.1', '--port', '8000'], {

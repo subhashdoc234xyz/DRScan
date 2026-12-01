@@ -134,7 +134,8 @@ async def lifespan(app: FastAPI):
     _init_db()
     if not MODEL_PATH.is_file():
         raise RuntimeError(f"Model checkpoint not found: {MODEL_PATH}")
-    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    # Keep the Windows desktop inference path CPU-only for simple, portable installs.
+    device = torch.device("cpu")
     checkpoint = torch.load(MODEL_PATH, map_location="cpu", weights_only=False)
     model = timm.create_model("efficientnet_b0", pretrained=False, num_classes=5)
     state_dict = checkpoint.get("model_state_dict", checkpoint)

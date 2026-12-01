@@ -26,6 +26,9 @@ __pycache__/
 **/build/
 **/.gradle/
 /windows-app/release/
+/windows-app/backend-dist/
+/windows-app/backend-build/
+/windows-app/backend-build-venv/
 local.properties
 *.apk
 *.aab

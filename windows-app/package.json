@@ -1,6 +1,6 @@
 {
   "name": "drscan-windows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "private": true,
   "description": "DRScan desktop screening support app",
@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "electron:dev": "concurrently -k \"npm:dev\" \"wait-on http://127.0.0.1:5173 && electron .\"",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "powershell -ExecutionPolicy Bypass -File .\\build-backend.ps1 && npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "framer-motion": "^12.23.12",
@@ -40,6 +40,12 @@
       "dist/**",
       "electron/**",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend-dist/drscan-backend",
+        "to": "drscan-backend"
+      }
     ],
     "win": {
       "target": [

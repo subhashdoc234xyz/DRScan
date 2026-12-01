@@ -29,3 +29,14 @@
 :root[data-theme="dark"] .history-head,:root[data-theme="dark"] .result-summary,:root[data-theme="dark"] .comparison-wrap,:root[data-theme="dark"] .backend-card,:root[data-theme="dark"] .settings-health{background:var(--clinical-surface);color:var(--ink);border-color:var(--line)}
 :root[data-theme="dark"] .theme-options button{background:var(--clinical-surface);color:var(--ink)}
 :root[data-theme="dark"] .theme-options button.selected{background:#174a35;color:#b9f2d5}
+:root[data-theme="dark"] .side-nav button.active{background:#174a35;color:#baf2d5}
+:root[data-theme="dark"] .side-nav button:hover{background:#203a30;color:#eaf1ec}
+:root[data-theme="dark"] .sidebar-group-label,:root[data-theme="dark"] .app-label,:root[data-theme="dark"] .sidebar-user small,:root[data-theme="dark"] .sidebar-bottom .back-home{color:#b5c8be}
+:root[data-theme="dark"] .page-title h1,:root[data-theme="dark"] .welcome-row h1,:root[data-theme="dark"] .page-content h2,:root[data-theme="dark"] .page-content h3,:root[data-theme="dark"] .subheading h2,:root[data-theme="dark"] .subheading h3,:root[data-theme="dark"] .table-patient b,:root[data-theme="dark"] .settings-health b{color:var(--ink)}
+:root[data-theme="dark"] .page-content p,:root[data-theme="dark"] .page-title p,:root[data-theme="dark"] .welcome-row p,:root[data-theme="dark"] .history-row,:root[data-theme="dark"] .recent-confidence{color:#b6c9bf}
+:root[data-theme="dark"] .theme-options button.selected{background:#174a35;color:#c4f7dc;border-color:#54c990}
+.retina-reference{position:relative;z-index:2;width:94%;height:94%;object-fit:contain;mix-blend-mode:screen;filter:drop-shadow(0 0 26px #31e9ac40);border-radius:50%;animation:eye-glow 4.8s ease-in-out infinite}
+.retina-target{position:absolute;z-index:6;left:34%;top:27%;width:17px;height:17px;border:1px solid #a5ffdb;border-radius:50%;box-shadow:0 0 0 7px #53edb020,0 0 20px #5df2bd;animation:target-pulse 2.2s ease-out infinite}
+.retina-target i{position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#d7ffed}
+@keyframes eye-glow{0%,100%{filter:drop-shadow(0 0 19px #31e9ac35)}50%{filter:drop-shadow(0 0 35px #31e9ac70)}}
+@keyframes target-pulse{0%,100%{transform:scale(.82);opacity:.7}50%{transform:scale(1.16);opacity:1}}

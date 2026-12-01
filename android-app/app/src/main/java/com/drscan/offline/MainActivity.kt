@@ -2,6 +2,9 @@ package com.drscan.offline
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowBack
@@ -43,11 +53,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +91,7 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val preferences = remember { context.getSharedPreferences(PREFS, MODE_PRIVATE) }
             var themeMode by remember { mutableStateOf(preferences.getString(THEME_KEY, "system") ?: "system") }
+            var showWelcome by remember { mutableStateOf(!preferences.getBoolean("welcome_seen", false)) }
             val dark = when (themeMode) {
                 "dark" -> true
                 "light" -> false
@@ -89,6 +102,11 @@ class MainActivity : ComponentActivity() {
                     model = inference,
                     db = db,
                     themeMode = themeMode,
+                    showWelcome = showWelcome,
+                    onWelcomeDone = {
+                        preferences.edit().putBoolean("welcome_seen", true).apply()
+                        showWelcome = false
+                    },
                     onThemeChange = { mode ->
                         themeMode = mode
                         preferences.edit().putString(THEME_KEY, mode).apply()
@@ -132,9 +150,15 @@ private fun DrScanApp(
     model: DrScanInference,
     db: ScanDatabase,
     themeMode: String,
+    showWelcome: Boolean,
+    onWelcomeDone: () -> Unit,
     onThemeChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    if (showWelcome) {
+        AndroidLandingPage(onContinue = onWelcomeDone)
+        return
+    }
     val scope = rememberCoroutineScope()
     val scans by db.scans().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     var page by remember { mutableStateOf(Page.Home) }
@@ -246,6 +270,63 @@ private fun DrScanApp(
 }
 
 @Composable
+private fun AndroidLandingPage(onContinue: () -> Unit) {
+    val motion = rememberInfiniteTransition(label = "landing-eye")
+    val scale by motion.animateFloat(
+        initialValue = 1f, targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eye-breath",
+    )
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(17.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(ClinicalGreen, Color(0xFF00855D)))), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.MedicalInformation, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Column(Modifier.padding(start = 11.dp)) {
+                Text("DRScan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("RETINAL SCREENING SUPPORT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.weight(1f))
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp))
+                .background(Color(0xFF03130F)).border(1.dp, ClinicalMint.copy(alpha = .3f), RoundedCornerShape(26.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(R.drawable.landing_retina_eye),
+                contentDescription = "Illustrated eye representing retinal screening",
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
+                contentScale = ContentScale.Fit,
+            )
+            Box(Modifier.size(230.dp).border(1.dp, ClinicalMint.copy(alpha = .22f), CircleShape))
+            Box(Modifier.size(185.dp).border(1.dp, ClinicalMint.copy(alpha = .15f), CircleShape))
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text("ON-DEVICE AI · PRIVATE BY DESIGN", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+            Text("A clearer view of retinal health", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Review a fundus image with a five-grade screening estimate, image-quality feedback, and an AI focus map—all processed on this phone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
+            Text("Open DRScan", fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Filled.ChevronRight, null, modifier = Modifier.padding(start = 7.dp))
+        }
+        DisclaimerCard()
+    }
+}
+
+@Composable
 private fun AppHeader() {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -349,11 +430,14 @@ private fun HeroTag(text: String) {
 private fun ResultView(state: ResultState, onNew: () -> Unit) {
     var showHeat by remember { mutableStateOf(true) }
     val prediction = state.prediction
+    val markedOriginal by produceState<Bitmap?>(initialValue = null, state.image, prediction.heatmap) {
+        value = withContext(Dispatchers.Default) { markFocusOnOriginal(state.image, prediction.heatmap) }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Screening result", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        ImagePanel(if (showHeat) prediction.heatmap else state.image, "${if (showHeat) "AI focus map" else "Original fundus image"}")
+        ImagePanel(if (showHeat) prediction.heatmap else markedOriginal ?: state.image, if (showHeat) "AI focus map" else "AI focus location on fundus image")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (showHeat) "AI focus map" else "Original image", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Switch(showHeat, { showHeat = it })
         }
         GradeHeader(prediction.grade, prediction.confidence, prediction.grade >= 2)
@@ -435,6 +519,9 @@ private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
     val heatmap by produceState<Bitmap?>(initialValue = null, scan.heatmapPath) {
         value = withContext(Dispatchers.IO) { decodeSampledBitmap(scan.heatmapPath, 1280, 1280) }
     }
+    val markedOriginal by produceState<Bitmap?>(initialValue = null, original, heatmap) {
+        value = if (original != null && heatmap != null) withContext(Dispatchers.Default) { markFocusOnOriginal(original!!, heatmap!!) } else null
+    }
     val probs = remember(scan.probabilities) {
         runCatching {
             val array = JSONArray(scan.probabilities)
@@ -451,11 +538,11 @@ private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             GradeHeader(scan.grade, scan.confidence, scan.referable)
-            val selected = if (showHeat) heatmap else original
-            if (selected != null) ImagePanel(selected, if (showHeat) "AI focus map" else "Original fundus image")
+            val selected = if (showHeat) heatmap else markedOriginal ?: original
+            if (selected != null) ImagePanel(selected, if (showHeat) "AI focus map" else "AI focus location on fundus image")
             else Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(if (showHeat) "Show focus on original image" else "Show AI focus map", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(showHeat, { showHeat = it })
             }
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -468,7 +555,7 @@ private fun ScanDetailView(scan: ScanEntity, onBack: () -> Unit) {
             }
             DetailCard("Image quality: ${scan.quality}", scan.quality, scan.qualityReason, if (scan.quality == "Good") Icons.Filled.CheckCircle else Icons.Filled.Warning)
             ProbabilityCard(probs)
-            TextBlock("Full explanation", scan.explanation)
+            TextBlock("Full explanation", scan.explanation + "\n\n" + gradeClinicalNote(scan.grade))
             TextBlock("Recommendation", scan.recommendation)
             DisclaimerCard()
             Spacer(Modifier.height(6.dp))
@@ -508,6 +595,63 @@ private fun ImagePanel(bitmap: Bitmap, label: String) {
         Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 7.dp))
         Image(bitmap.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF07130F)), contentScale = ContentScale.Fit)
     }
+}
+
+/** Creates a focus marker aligned to the same bright fundus crop used for inference. */
+private fun markFocusOnOriginal(source: Bitmap, overlay: Bitmap): Bitmap {
+    val w = source.width; val h = source.height
+    val step = max(1, minOf(w, h) / 500)
+    var left = w; var right = 0; var top = h; var bottom = 0
+    for (y in 0 until h step step) for (x in 0 until w step step) {
+        val color = source.getPixel(x, y)
+        if (AndroidColor.red(color) + AndroidColor.green(color) + AndroidColor.blue(color) > 54) {
+            left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y)
+        }
+    }
+    if (right <= left || bottom <= top) { left = 0; top = 0; right = w - 1; bottom = h - 1 }
+    val padX = ((right - left) * .015f).toInt(); val padY = ((bottom - top) * .015f).toInt()
+    left = (left - padX).coerceAtLeast(0); top = (top - padY).coerceAtLeast(0)
+    right = (right + padX).coerceAtMost(w - 1); bottom = (bottom + padY).coerceAtMost(h - 1)
+    val cropped = Bitmap.createBitmap(source, left, top, right - left + 1, bottom - top + 1)
+    val probeW = minOf(overlay.width, 256); val probeH = minOf(overlay.height, 256)
+    val smallOriginal = Bitmap.createScaledBitmap(cropped, probeW, probeH, true)
+    val smallOverlay = Bitmap.createScaledBitmap(overlay, probeW, probeH, true)
+    val a = IntArray(probeW * probeH); val b = IntArray(a.size)
+    smallOriginal.getPixels(a, 0, probeW, 0, 0, probeW, probeH)
+    smallOverlay.getPixels(b, 0, probeW, 0, 0, probeW, probeH)
+    var maxDelta = 0
+    val delta = IntArray(a.size)
+    for (i in a.indices) {
+        delta[i] = kotlin.math.abs(AndroidColor.red(a[i]) - AndroidColor.red(b[i])) +
+            kotlin.math.abs(AndroidColor.green(a[i]) - AndroidColor.green(b[i])) +
+            kotlin.math.abs(AndroidColor.blue(a[i]) - AndroidColor.blue(b[i]))
+        if (delta[i] > maxDelta) maxDelta = delta[i]
+    }
+    var sum = 0.0; var xSum = 0.0; var ySum = 0.0
+    val cutoff = (maxDelta * .72f).toInt().coerceAtLeast(1)
+    for (y in 0 until probeH) for (x in 0 until probeW) {
+        val value = delta[y * probeW + x]
+        if (value >= cutoff) { val weight = value.toDouble(); sum += weight; xSum += x * weight; ySum += y * weight }
+    }
+    smallOriginal.recycle(); smallOverlay.recycle()
+    if (sum <= 0.0) { if (cropped !== source) cropped.recycle(); return source.copy(Bitmap.Config.ARGB_8888, false) }
+    val centerX = (xSum / sum / probeW * cropped.width).toFloat()
+    val centerY = (ySum / sum / probeH * cropped.height).toFloat()
+    val result = cropped.copy(Bitmap.Config.ARGB_8888, true)
+    val canvas = Canvas(result)
+    val radius = minOf(result.width, result.height) * .045f
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = minOf(result.width, result.height) * .018f; color = AndroidColor.BLACK; alpha = 210 }
+    val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = minOf(result.width, result.height) * .009f; color = AndroidColor.rgb(255, 74, 58) }
+    canvas.drawCircle(centerX, centerY, radius, shadow)
+    canvas.drawCircle(centerX, centerY, radius, marker)
+    if (cropped !== source) cropped.recycle()
+    return result
+}
+
+private fun gradeClinicalNote(grade: Int): String = when (grade) {
+    0 -> "The model assigned Grade 0. The focus marker shows an area the model used; it does not prove that tissue is healthy or exclude disease."
+    1 -> "Mild diabetic retinopathy can involve microaneurysms (tiny bulges in retinal blood vessels). This model's grade and focus marker do not confirm a microaneurysm or locate a specific lesion. A qualified eye specialist must review the image."
+    else -> "The model's grade and focus marker are screening outputs, not confirmation or precise localization of retinal lesions. A qualified eye specialist must review the image."
 }
 
 @Composable

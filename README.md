@@ -128,13 +128,27 @@ deactivate
 - `requirements.txt` records packages installed in the project environment. To reinstall them into an already-created environment, use `python -m pip install -r requirements.txt`.
 - The training and validation metrics describe model development performance. They are not a substitute for a final, separate test-set evaluation or clinical validation.
 
+## Windows desktop app
+
+The Windows installer is standalone: it bundles the same EfficientNet-B0 CNN as an ONNX model and runs inference with ONNX Runtime on the CPU only. It does not need the project `venv/`, a separate Python installation, NVIDIA drivers, or CUDA. Scan history is stored in the current Windows user's DRScan app data folder. The desktop app opens its landing page first and then enters the screening workspace.
+
+To build the installer from the project root, use Windows PowerShell with Python 3.11 and Node.js installed:
+
+```powershell
+cd .\windows-app
+npm install
+npm run dist:win
+```
+
+The build script creates an isolated packaging environment, bundles the ONNX model and CPU inference service, builds the UI, and creates `windows-app/release/DRScan Setup 1.1.0.exe`. End users only need to run that installer.
+
 ## Backend API (Part 1)
 
-The FastAPI service in `backend/main.py` loads `models/drscan_effnet_b0.pth` once when the server starts. It uses CUDA when PyTorch reports a GPU; otherwise it uses CPU. Predictions use the same border crop, 384×384 resize, Ben Graham Gaussian-blur contrast preprocessing, and ImageNet normalization used by training. Each prediction also includes a basic blur/brightness quality check and a Grad-CAM PNG encoded as base64. Scans are stored in `backend/drscan_history.sqlite3` (override the database path with `DRSCAN_DB_PATH`).
+The development FastAPI service in `backend/main.py` loads `models/drscan_effnet_b0.pth` once when the server starts and uses CPU-only inference. The packaged Windows app uses the separate frozen `backend/standalone.py` service with the same EfficientNet-B0 ONNX model. Predictions include the same border crop, 384×384 resize, Ben Graham contrast preprocessing, ImageNet normalization, image-quality check, and focus-map output. Development scans are stored in `backend/drscan_history.sqlite3` (override the database path with `DRSCAN_DB_PATH`).
 
 ### Start the backend
 
-From PowerShell, run each command in order. The first command changes to the project folder; the second activates the project environment; the third starts the service on all network interfaces at port 8000. Leave the server window open while using the API.
+For development only, run the following commands in order. They start the service on this laptop at port 8000. Leave the server window open while using the API.
 
 ```powershell
 cd "$HOME\Desktop\DRScan"
@@ -147,9 +161,9 @@ Explanation: change to the DRScan project folder.
 Explanation: activate the Python environment containing FastAPI, PyTorch, and Grad-CAM.
 
 ```powershell
-python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
-Explanation: start the API so it can be reached from this laptop and other devices on the same Wi-Fi.
+Explanation: start the local development API for the Windows UI.
 
 If the terminal reports a missing Python package, install the project's recorded packages and then start the service again:
 
@@ -164,7 +178,7 @@ Open `http://localhost:8000/docs` in a browser to try the endpoints interactivel
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | Returns service status and whether CUDA is being used. |
+| `GET /health` | Returns service status and reports CPU inference. |
 | `POST /predict` | Accepts multipart form data: required `image` file, optional patient ID/name/age. Returns predicted grade, probabilities, confidence, referral flag, recommendation, explanation, quality result, and Grad-CAM base64 PNG. Saves the scan to SQLite. |
 | `GET /history` | Lists recent saved scans. Optional `limit` (1–500) and `offset` query parameters support paging. |
 | `GET /history/{id}` | Returns one saved scan, including its Grad-CAM base64 image. |
@@ -210,16 +224,14 @@ Example response shape (the probabilities and heatmap are shortened here):
 
 The grade text and recommendations are model-generated screening support. They are not a medical diagnosis; a qualified eye specialist must interpret images and determine care.
 
-### Part 1 verification
-
-The backend was started with the command above. A real processed PNG was submitted to `/predict`; `/health` returned `status: ok`, `gpu_used: true`, and `device: cuda:0`; `/predict` returned HTTP 200 with all five probabilities and a base64 Grad-CAM PNG; `/history` returned the saved smoke-test scan. The test scan is stored in the local SQLite database and can be removed by deleting `backend/drscan_history.sqlite3` while the server is stopped if you want a clean history.
+The packaged desktop engine responds on a local-only port and runs the model on the CPU. Its installer includes the ONNX model and its runtime, so users do not have to start this development API manually.
 
 The `/health` verification command is:
 
 ```powershell
 Invoke-RestMethod http://localhost:8000/health
 ```
-Explanation: verify the running service and its CUDA/CPU device selection.
+Explanation: verify the development API is running in CPU mode.
 
 To stop the backend in the PowerShell window where it is running, press **Ctrl+C**.
 
