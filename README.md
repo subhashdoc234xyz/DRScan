@@ -19,6 +19,12 @@ DRScan/
 │   └── train.py                  # EfficientNet-B0 training
 ├── models/
 │   └── drscan_effnet_b0.pth       # best validation-QWK checkpoint
+├── backend/
+│   └── main.py                    # FastAPI prediction and scan-history API
+├── android-app/                   # Fully offline Android application (Compose)
+│   └── app/src/main/assets/        # Exported ONNX model and CAM classifier weights
+├── windows-app/                    # Windows desktop client
+├── src/export_mobile.py            # PyTorch to mobile ONNX export and parity check
 └── results/
     ├── preprocessing_examples.png
     ├── training_log.csv
@@ -121,3 +127,136 @@ deactivate
 - The original image folders and `venv/` are excluded from Git by `.gitignore`; the CSV labels and split files remain trackable.
 - `requirements.txt` records packages installed in the project environment. To reinstall them into an already-created environment, use `python -m pip install -r requirements.txt`.
 - The training and validation metrics describe model development performance. They are not a substitute for a final, separate test-set evaluation or clinical validation.
+
+## Backend API (Part 1)
+
+The FastAPI service in `backend/main.py` loads `models/drscan_effnet_b0.pth` once when the server starts. It uses CUDA when PyTorch reports a GPU; otherwise it uses CPU. Predictions use the same border crop, 384×384 resize, Ben Graham Gaussian-blur contrast preprocessing, and ImageNet normalization used by training. Each prediction also includes a basic blur/brightness quality check and a Grad-CAM PNG encoded as base64. Scans are stored in `backend/drscan_history.sqlite3` (override the database path with `DRSCAN_DB_PATH`).
+
+### Start the backend
+
+From PowerShell, run each command in order. The first command changes to the project folder; the second activates the project environment; the third starts the service on all network interfaces at port 8000. Leave the server window open while using the API.
+
+```powershell
+cd "$HOME\Desktop\DRScan"
+```
+Explanation: change to the DRScan project folder.
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+Explanation: activate the Python environment containing FastAPI, PyTorch, and Grad-CAM.
+
+```powershell
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+Explanation: start the API so it can be reached from this laptop and other devices on the same Wi-Fi.
+
+If the terminal reports a missing Python package, install the project's recorded packages and then start the service again:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+Explanation: install the packages recorded for the DRScan environment.
+
+Open `http://localhost:8000/docs` in a browser to try the endpoints interactively. In the `/predict` form, choose a fundus image file and optionally provide `patient_id`, `patient_name`, and `age`.
+
+### Endpoints
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Returns service status and whether CUDA is being used. |
+| `POST /predict` | Accepts multipart form data: required `image` file, optional patient ID/name/age. Returns predicted grade, probabilities, confidence, referral flag, recommendation, explanation, quality result, and Grad-CAM base64 PNG. Saves the scan to SQLite. |
+| `GET /history` | Lists recent saved scans. Optional `limit` (1–500) and `offset` query parameters support paging. |
+| `GET /history/{id}` | Returns one saved scan, including its Grad-CAM base64 image. |
+
+Example health request:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/health
+```
+Explanation: check that the backend is responding and see its selected device.
+
+Example prediction request (replace the image path with a real PNG or JPEG):
+
+```powershell
+curl.exe -X POST "http://localhost:8000/predict" -F "image=@C:\path\to\fundus.png" -F "patient_id=DR-001" -F "patient_name=Example Patient" -F "age=58"
+```
+Explanation: upload one image and optional patient details for inference.
+
+Example history request:
+
+```powershell
+Invoke-RestMethod "http://localhost:8000/history?limit=20&offset=0"
+```
+Explanation: retrieve the latest 20 scan records.
+
+Example response shape (the probabilities and heatmap are shortened here):
+
+```json
+{
+  "scan_id": 1,
+  "grade": 2,
+  "grade_name": "Moderate",
+  "confidence_percent": 81.25,
+  "probabilities": {"0": 0.02, "1": 0.04, "2": 0.8125, "3": 0.10, "4": 0.0275},
+  "referable": true,
+  "recommendation": "Please arrange a timely assessment with a qualified eye specialist.",
+  "explanation": "The model assigned the image to grade 2 (Moderate). Grades 2–4 are flagged as referable for specialist review.",
+  "image_quality": {"status": "Good", "reason": "sharpness 85.0, mean brightness 92.1/255"},
+  "grad_cam_png_base64": "iVBORw0KGgo...",
+  "disclaimer": "DRScan is a screening support tool and does not replace diagnosis by a qualified eye specialist."
+}
+```
+
+The grade text and recommendations are model-generated screening support. They are not a medical diagnosis; a qualified eye specialist must interpret images and determine care.
+
+### Part 1 verification
+
+The backend was started with the command above. A real processed PNG was submitted to `/predict`; `/health` returned `status: ok`, `gpu_used: true`, and `device: cuda:0`; `/predict` returned HTTP 200 with all five probabilities and a base64 Grad-CAM PNG; `/history` returned the saved smoke-test scan. The test scan is stored in the local SQLite database and can be removed by deleting `backend/drscan_history.sqlite3` while the server is stopped if you want a clean history.
+
+The `/health` verification command is:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/health
+```
+Explanation: verify the running service and its CUDA/CPU device selection.
+
+To stop the backend in the PowerShell window where it is running, press **Ctrl+C**.
+
+## Fully offline Android app
+
+The Android app runs EfficientNet-B0 through ONNX Runtime directly on the phone. It does not use the FastAPI backend and does not request internet access. It stores scan metadata in a local Room database and the source image and CAM heatmap in app-private internal storage. The app reports grade, probabilities, confidence, referable status (grade ≥ 2), image quality, the same recommendation and explanation text as the backend, and a class activation heatmap.
+
+### Export the model for Android
+
+From the DRScan project root in PowerShell, activate the existing environment and run:
+
+```powershell
+cd "$env:USERPROFILE\Desktop\DRScan"
+.\venv\Scripts\Activate.ps1
+python .\src\export_mobile.py
+```
+
+The exporter wraps the checkpoint with fixed Gaussian Ben Graham contrast enhancement and ImageNet normalization, exports an opset 17 ONNX model with logits and final convolution feature maps, writes classifier weights for the on-device CAM, and compares the exported model against PyTorch on 20 held-out test images from `data/processed/`. It copies `drscan.onnx` and `classifier_weights.json` into `android-app/app/src/main/assets/`. The export check currently reports **20/20 (100%) prediction matches**.
+
+The Android build requires JDK 21, Android SDK Platform 36, Build-Tools 36.0.0, and Platform-Tools. In PowerShell, select the installed JDK and build from the Android app folder:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+cd "$env:USERPROFILE\Desktop\DRScan\android-app"
+.\gradlew.bat assembleDebug
+```
+
+After retraining `models/drscan_effnet_b0.pth`, run the same export command again. It overwrites the ONNX model and classifier weight asset with the new checkpoint. Rebuild the APK so the updated assets are packaged:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+cd "$env:USERPROFILE\Desktop\DRScan\android-app"
+.\gradlew.bat assembleDebug
+```
+
+The debug APK is written to `android-app/app/build/outputs/apk/debug/app-debug.apk`. This build completed successfully; the APK is about 55.9 MB and includes both model assets and ONNX Runtime native libraries. The packaged manifest has no Internet permission. To install it on a connected Android phone with USB debugging enabled, run `adb install -r .\app\build\outputs\apk\debug\app-debug.apk` from the `android-app` directory (Android Studio's SDK Manager installs `adb` with Platform-Tools). The app loads its model once at startup and performs scans on a background thread. Its result screen shows the measured inference time for each scan. No Android phone was connected during this build task, so a device-wide average prediction time has not been measured here.
+
+The model produces screening support only; results are not a diagnosis. A qualified eye specialist should confirm findings and determine care.

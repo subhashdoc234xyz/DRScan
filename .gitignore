@@ -1,6 +1,13 @@
 # Fundus image datasets (keep image files out of Git)
 /data/train_images/
 /data/processed/
+/data/test_images/
+
+# JavaScript dependencies (any app or nested project)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
 # Model weights and training outputs
 /models/*.pth
@@ -14,3 +21,12 @@
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+
+# Android / Gradle generated files and local SDK configuration
+**/build/
+**/.gradle/
+/windows-app/release/
+local.properties
+*.apk
+*.aab
+.idea/
