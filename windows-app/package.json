@@ -39,6 +39,7 @@
     "files": [
       "dist/**",
       "electron/**",
+      "assets/**",
       "package.json"
     ],
     "extraResources": [
@@ -48,6 +49,7 @@
       }
     ],
     "win": {
+      "icon": "assets/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -58,6 +60,8 @@
       ]
     },
     "nsis": {
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

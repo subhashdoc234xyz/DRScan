@@ -1,8 +1,28 @@
-# DRScan: diabetic retinopathy grading
+# <img src="assets/icon/drscan_icon.png" width="44" height="44" align="center" alt=""> DRScan: diabetic retinopathy grading
 
 <p align="center"><img src="docs/assets/drscan-retina-lens-hero.png" alt="DRScan retinal lens hero banner for explainable diabetic retinopathy screening" width="900"></p>
 
 This project trains an EfficientNet-B0 model to classify fundus photographs into diabetic retinopathy grades 0–4. It uses the Python virtual environment in `venv/` and the NVIDIA GPU through CUDA-enabled PyTorch.
+
+## App icon assets
+
+The editable master vector, transparent Android foreground vector, and 1024 × 1024 PNG are in `assets/icon/`. The same artwork is exported for the Windows app in `windows-app/assets/icon.ico` and `windows-app/assets/icon.png`, and for Android launcher resources under `android-app/app/src/main/res/`. The 512 × 512 store artwork is `assets/icon/playstore_icon.png`.
+
+The design geometry and colors are maintained in `assets/icon/generate_icons.py`. To regenerate the SVG masters, PNG, ICO, favicon, and Android density/adaptive-icon bitmap assets after changing that source, run this from the project root with Python and Pillow installed:
+
+```powershell
+python .\assets\icon\generate_icons.py
+```
+
+Then rebuild each client from the project root:
+
+```powershell
+cd .\windows-app
+npm run dist:win
+
+cd ..\android-app
+.\gradlew.bat assembleDebug
+```
 
 ## Current model checkpoint
 

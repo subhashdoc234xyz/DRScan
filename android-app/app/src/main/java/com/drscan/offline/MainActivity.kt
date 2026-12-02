@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MedicalInformation
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
@@ -304,9 +303,7 @@ private fun AndroidLandingPage(onContinue: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(17.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(ClinicalGreen, Color(0xFF00855D)))), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.MedicalInformation, null, tint = Color.White, modifier = Modifier.size(24.dp))
-            }
+            Image(painterResource(R.drawable.drscan_icon), contentDescription = "DRScan app icon", modifier = Modifier.size(43.dp), contentScale = ContentScale.Fit)
             Column(Modifier.padding(start = 11.dp)) {
                 Text("DRScan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("RETINAL SCREENING SUPPORT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -352,13 +349,7 @@ private fun AppHeader() {
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(listOf(ClinicalGreen, Color(0xFF00855D)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.MedicalInformation, null, tint = Color.White, modifier = Modifier.size(24.dp))
-        }
+        Image(painterResource(R.drawable.drscan_icon), contentDescription = "DRScan app icon", modifier = Modifier.size(44.dp), contentScale = ContentScale.Fit)
         Column(Modifier.padding(start = 11.dp).weight(1f)) {
             Text("DRScan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Retinal screening support", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
