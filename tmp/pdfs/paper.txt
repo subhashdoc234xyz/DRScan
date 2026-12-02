@@ -1,0 +1,430 @@
+---PAGE 1---\nDRScan: An Offline, Explainable Diabetic Retinopathy Screening-Support
+System for Android and Windows Devices
+[CONFERENCE TRACK: NCIIT 2026, Computer Vision, Image, and Video Processing]
+[Author 1 Name]* [Author 2 Name]
+[Designation: UG student] [Designation: UG student]
+[Department] [Department]
+[College], [City], [State] [College], [City], [State]
+[email] [email]
+[Author 3 Name] [Author 4 Name]
+[Designation: Staff mentor] [Designation: Staff mentor]
+[Department] [Department]
+[College], [City], [State] [College], [City], [State]
+[email] [email]
+*Corresponding author (Author 1). Author order and designations to be confirmed by the authors.
+Abstract—Diabetic retinopathy (DR) is a leading cause Density ranged from 2 per million in Ladakh to 127 per
+of preventable vision loss. In India, an estimated 38.6 million in Puducherry [3]. National guidance requires an
+million adults with diabetes are undiagnosed, and in a annual eye examination for every person with diabetes. It
+national survey of people aged 50 and above with known lists non-mydriatic fundus photography at the referral or
+diabetes, 89.9% had never had a retinal examination. We vision-centre level, makes the medical officer responsible
+describe DRScan, a screening-support system that grades for the first reading of fundus images, and refers patients to
+fundus photographs into five severity levels, flags referable an eye specialist [4].
+disease, and shows a class activation mapping (CAM) focus Equipment cost and grading time are the practical limits.
+map. The classifier is an ImageNet-pretrained EfficientNet- A Kerala pilot in 16 Family Health Centres screened 5,307
+B0 fine-tuned on APTOS 2019 with local-average contrast people with diabetes. The cost per camera was INR
+preprocessing, class-weighted cross-entropy, and checkpoint 3,00,000, and the total programme cost was INR 400 per
+selection on validation quadratic weighted kappa (QWK). person screened, including the annuitised camera and
+The model is exported to ONNX and runs offline in an training. Grader time was about five minutes per patient,
+Android app and a Windows app. On a held-out test set of 31% of patients were referred, and the paper reports that
+367 images, DRScan reached 79.84% accuracy, a QWK of almost half had ungradable retinal images [5].
+0.8996, a macro F1 of 0.6413, referable-DR sensitivity of
+A first-stage tool therefore needs three things: a way to
+88.59% (95% CI 83.21–93.84%), specificity of 93.12%
+run without a network, a check that rejects or flags poor
+(95% CI 89.57–96.36%), and an AUC of 0.9795. A four-
+images, and an output a health worker can inspect. This
+block baseline CNN trained with the same settings reached
+paper describes DRScan and reports its evaluation. The
+68.39% accuracy and a QWK of 0.7865. On a laptop CPU,
+contributions are:
+ONNX inference averaged 10.20 ms per image; on one
+Android phone it averaged 165.37 ms, and the full pipeline – an offline DRScan implementation for Android and
+641.12 ms. The results come from one public dataset and Windows, with on-device ONNX inference and no
+one phone. DRScan is a research prototype for screening network permission in the Android app;
+support, not a diagnostic device. – a test-set evaluation of 367 images with bootstrap
+confidence intervals and a baseline CNN trained under
+Keywords—diabetic retinopathy; fundus imaging;
+identical settings;
+EfficientNet; explainable AI; offline inference; screening
+– a CAM focus map and a heuristic image-quality check
+support
+that support, but do not replace, specialist review;
+I. INTRODUCTION – latency measurements on one laptop and one phone,
+India had an estimated 89.8 million adults aged 20–79 reported with the caveat that the two measurements are
+with diabetes in 2024, and 38.6 million of them were not directly comparable.
+undiagnosed [1]. In a national survey of people aged 50 and
+II. RELATED WORK
+above with diabetes in 21 districts, 16.9% had any DR and
+3.6% had sight-threatening DR. Of people with known A. Existing systems
+diabetes, 89.9% had never had a retinal examination, and IDx-DR is an FDA-authorised DR screening system. The
+13.6% of sight-threatening cases had been treated with laser AAO's news page reports 87.3% sensitivity and 89.5%
+[2]. The screening gap is therefore a first-stage problem: specificity for referable DR, a Topcon NW400 camera, and
+most people with known diabetes are not examined, and so FDA authorisation, dated April 2018 [7]. The FDA's own
+their DR is not found. release was not located. A community study of an offline AI
+system on a smartphone reported referable-DR sensitivity of
+The eye-care workforce cannot close this gap alone. A
+100% (95% CI 78.2–100) and specificity of 88.4% in 213
+national survey counted 20,944 ophthalmologists, about 15
+gradable patients, after excluding ungradable images [6]. A
+per million population, and estimated that about 25,000
+2026 review of CE-marked systems in the European Union
+would be needed by 2030 to eliminate avoidable blindness.\n---PAGE 2---\ntabulates referable-DR sensitivity of about 86–95% and map is built from the final feature maps weighted by the
+specificity of about 88–94% across 13 devices. Its authors classifier weights of the predicted class. QWK is the
+state that head-to-head comparison of these figures is not agreement statistic defined by Cohen [15]. EfficientNet-B0
+appropriate because the datasets, reference standards and is the backbone [16].
+thresholds differ [8]. Table I compares DRScan with the What is missing from this literature, as far as the sources
+first two systems on the aspects requested for this study. above show, is a comparison of an offline, two-platform
+TABLE I. DRSCAN COMPARED WITH EXISTING SYSTEMS first-stage tool with a small baseline under identical training,
+(WHICH IS BETTER IS STATED FOR EACH ASPECT) evaluated on a stated test set with confidence intervals, and
+Aspect IDx-DR [7] Offline DRScan (this Better, and reported with its latency on a phone. No source above
+smartphone work) why
+reports validation on portable-camera images from Indian
+study [6]
+screening programmes, and DRScan has not been validated
+Regulatory FDA Not reported None; research IDx-DR:
+status authorisation in cited source prototype regulated on them either.
+per AAO
+page; exact
+III. PROPOSED SYSTEM AND METHODOLOGY
+approval date
+not on page
+A. System architecture
+Clinical Sensitivity and Community Public-dataset Existing
+evidence specificity on study, 213 test set (367 systems: real-
+AAO page; gradable images); no world
+trial design not patients clinical study evidence
+reported there
+Referable DR 87.3% / 89.5% 100% (78.2– 88.59% (83.21– Not ranked:
+sens. / spec. 100) / 88.4% 93.84) / 93.12% different data
+(89.57–96.36) and reference
+standards
+Works offline Not reported Yes (offline Yes, on an Not unique:
+in cited source system on a Android phone both can run
+smartphone) and a Windows offline
+PC
+Camera Topcon Not reported Any fundus IDx-DR:
+requirement NW400 in cited source image; tested on specified and
+APTOS images validated
+only camera
+Cost to the Not reported Not reported No licence fee by Not ranked: no
+clinic in cited source in cited source design; total cost cost data for
+not measured any system
+Explanation for Not reported Not reported CAM focus map DRScan: the
+the worker in cited source in cited source and class scores only one
+with each result described here
+with an
+explanation
+Runs on Not reported Smartphone Android phone DRScan:
+in cited source and Windows PC wider platform Fig. 1. DRScan architecture. A fundus image passes a quality check and
+range preprocessing, then the ONNX EfficientNet-B0 model. Outputs are shown
+described
+to the user and stored locally. No image is sent to a server.
+Local data Not reported Not reported Room (Android); DRScan:
+storage in cited source in cited source SQLite described The Android application (Kotlin, Jetpack Compose) runs
+(Windows); no design, not
+network compared with the ONNX model with ONNX Runtime on the CPU and
+permission on any other stores results in a Room database. It requests no internet
+Android system
+permission. The Windows application (Electron with React)
+starts a local FastAPI service bound to 127.0.0.1 on port
+B. Research models and explanation methods
+18765. The service runs the same ONNX model and keeps
+Transfer learning on five-grade DR datasets is common.
+history in SQLite. Both applications show the grade, the
+A study that combined transfer learning with an ensemble
+per-class scores, a referable flag, the CAM focus map, and a
+reported a QWK of 0.967 on APTOS 2019 [9]. Another
+prompt for specialist review.
+fine-tuned EfficientNetB0 with a five-neuron output and
+B. Dataset
+reported 86.53% average accuracy on a balanced 3,704-
+image subset [10]. A third reported 84.6% accuracy and The model was trained and evaluated on the APTOS
+94.1% AUC for five-class grading on APTOS 2019, without 2019 Blindness Detection dataset [17], with five grades (0 =
+reporting QWK [11], a preprint. These results use different no DR to 4 = proliferative DR). Data were split into
+splits and metrics and are not directly comparable with ours. training, validation and test sets of 2,929, 366 and 367
+images, stratified by grade in a 80/10/10 split with random
+Lightweight deployment has been studied. One preprint
+seed 42. The 367-image test set was not used for checkpoint
+deployed several small CNNs, converted them to
+selection. Table II gives the counts. The dataset is
+TensorFlow Lite, and applied 8-bit quantisation for edge
+imbalanced: grade 0 has 181 test images and grade 3 has 19.
+devices [12]. Another preprint compared several CNN
+explanation methods for fundus classification, including TABLE II. DATASET COUNTS BY DR GRADE (STRATIFIED
+80/10/10 SPLIT)
+CAM-family methods, and judged one method to give the
+most spatially focused maps, a qualitative judgement only Grade Label Train Validation Test Total
+[13]. CAM was introduced for localisation in convolutional 0 No DR 1,444 180 181 1,805
+1 Mild 296 37 37 370
+networks [14], and DRScan uses the same idea: the focus
+2 Moderate 799 100 100 999\n---PAGE 3---\n3 Severe 154 20 19 193
+4 Proliferative 236 29 30 295
+Total 2,929 366 367 3,662
+C. Preprocessing
+Each image is cropped to the non-black retinal field,
+using a threshold of max(8, 5% of the maximum gray
+value). It is resized to 384×384 with area interpolation. A
+local-average contrast enhancement subtracts a Gaussian-
+blurred copy (σ = 10) from the image, which emphasises
+local contrast. The result is normalised with ImageNet
+statistics. Algorithm 1 gives the steps. Fig. 2 shows one
+example per grade.
+Algorithm 1: Preprocess(image)
+1 mask ← gray(image) > max(8, 0.05 ×
+max(gray(image)))
+2 image ← crop image to the bounding box of mask
+3 image ← resize(image, 384×384, area interpolation)
+4 blur ← GaussianBlur(image, σ = 10)
+5 image ← addWeighted(image, 4.0, blur, −4.0, offset
+128)
+6 x ← (image/255 − μ) / s, with μ = (0.485, 0.456,
+0.406),
+7 s = (0.229, 0.224, 0.225)
+8 return x\n---PAGE 4---\nFig. 2. Preprocessing examples from the training images, one original and
+one enhanced image per grade (0–4).
+D. Model, training, and checkpoint selection
+The classifier is EfficientNet-B0 [16] with ImageNet
+weights, loaded through timm. The final layer is replaced by
+a five-output linear layer, and all weights are fine-tuned.
+Training uses class-weighted cross-entropy with weight
+N/(5·n_c) for grade c, AdamW, and a cosine learning-rate
+schedule over 20 epochs, with mixed precision.
+Augmentation is applied to the training set only. Table III
+lists the settings. Checkpoints are compared on validation
+QWK [15], which penalises large grade errors more than
+small ones. The baseline CNN has four convolution blocks
+(convolution, batch normalisation, ReLU, max pooling),
+global average pooling, and a five-class linear layer, trained
+with the same settings.
+TABLE III. TRAINING SETTINGS (SAME FOR BOTH MODELS)
+Setting Value
+Input size 384 × 384 RGB, ImageNet
+normalisation
+Augmentation (train only) Horizontal and vertical flips; rotation
+±30°; brightness/contrast α 0.8–1.2, β
+−20 to 20
+Loss Class-weighted cross-entropy, w_c =
+N/(5·n_c)
+Optimiser / schedule AdamW, lr 1e-4; cosine annealing over
+20 epochs
+Batch size 16 (retry at 8 after out-of-memory)
+Precision Mixed precision (fp16 autocast, gradient
+scaling)
+Checkpoint selection Highest validation QWK
+Random seed 42
+E. Focus map and quality check
+The CAM focus map is built from the final feature maps,
+weighted by the classifier weights of the predicted class.
+The map is passed through ReLU, normalised, resized,
+coloured, and blended with the input. It shows where the
+model's evidence lies. It is not a lesion detector, and it can
+highlight areas that are not lesions. The quality check uses
+the variance of the Laplacian as a sharpness measure and the
+mean brightness. The Windows thresholds are blur below
+40 and brightness below 25 or above 225. The Android
+thresholds are sharpness below 55, with the same brightness
+limits. These thresholds are heuristic and were not tuned on
+a separate validation study. Softmax confidence is not a
+calibrated probability and is shown only as a model score.
+F. Export and inference
+The trained model is exported to ONNX (opset 17), with
+the contrast enhancement and normalisation inside the
+graph. An export parity check compared the PyTorch and
+ONNX predictions on 20 test images, and all 20 matched.
+This checks that the export is consistent, not clinical
+performance. Algorithm 2 gives the screening step.
+Algorithm 2: Screen(image)
+1 x ← Preprocess(image); quality ←
+QualityCheck(image)
+2 s ← softmax(ONNX(x)) ▷ five class
+scores
+3 grade ← argmax(s); referable ← (grade ≥ 2)
+4 A ← ReLU( Σ_k w[k, grade] · F_k ) ▷ F_k: final\n---PAGE 5---\nfeature maps
+5 focus ← blend(resize(normalise(A)), image)
+6 store(grade, s, referable, focus, quality) locally
+7 return grade, s, referable, focus, quality
+IV. IMPLEMENTATION
+The training code is in Python with PyTorch, timm, and
+OpenCV. The Android application is written in Kotlin with Fig. 3. Training loss, validation loss, validation accuracy, and validation
+QWK per epoch, from training_log.csv. Epoch 12 (validation QWK
+Jetpack Compose and ONNX Runtime for Android; its APK
+0.853872) was selected. The highest validation accuracy in the log is
+is 66.50 MB. The Windows application combines Electron 80.05%, at epoch 14.
+and React with a local FastAPI service that runs ONNX
+Runtime on the CPU. The ONNX model file is 15.29 MB
+and the baseline ONNX file is 1.49 MB. Both applications
+use demo records for the screenshots in this paper, and no
+patient data is included. Timing was measured on a laptop
+(Intel Core i7-13650HX, ONNX Runtime CPU) and on one
+Android phone (vivo V2141, Android 14, API 34, offline).
+Each run used 10 warm-up images and 100 timed images.
+Earlier PyTorch timings are withdrawn and are not reported.
+V. RESULTS AND DISCUSSION
+A. Test-set performance
+Table IV compares the two models on the 367-image test
+set. Both checkpoints were chosen on validation QWK.
+Table V gives per-class precision, recall and F1. Fig. 3
+shows the training curves from the log, Fig. 4 the confusion
+matrix, and Fig. 5 the app screens. The lowest validation Fig. 4. Confusion matrix for EfficientNet-B0 on the 367-image test set.
+loss is at epoch 3, and validation loss rises afterwards while Rows are true grades and columns are predicted grades. Correct predictions
+lie on the diagonal (293 of 367).
+training loss falls to 0.104 by epoch 20, which indicates
+overfitting. Epoch 12 was selected because it has the highest B. Application screens
+validation QWK (0.853872; validation accuracy 78.42%). Fig. 5(a) shows the Android result screen for a demo
+The highest validation accuracy in the log is 80.05% at record: grade 2 (moderate), the referable flag, a softmax
+epoch 14, and that epoch was not selected. confidence of 52.2%, a proliferative class score of 46.2%, a
+sharpness value of 387.9, and a mean brightness of
+TABLE IV. TEST-SET RESULTS, 367 IMAGES (95% BOOTSTRAP CI
+IN PARENTHESES) 51.2/255. Fig. 5(b) shows the Windows result screen for a
+different demo record (DR-36598389): grade 3 (severe)
+Metric EfficientNet-B0 Baseline CNN
+with a confidence of 99.73%, a specialist-review prompt,
+Accuracy 79.84% 68.39%
+Quadratic weighted kappa 0.8996 0.7865 the label CAM focus map, and an image quality of Poor.
+Macro F1 0.6413 0.5451 The two panels show different demo cases; neither is patient
+Referable sensitivity 88.59% (83.21–93.84) 67.79% (60.60–74.83)
+data.
+Referable specificity 93.12% (89.57–96.36) 95.41% (92.56–98.05)
+Referable precision 89.80% (84.96–94.60) 90.99% (85.60–95.70)
+Referable AUC 0.9795 (0.9677– 0.9536 (0.9333–
+0.9899) 0.9708)
+Parameters 4,013,953 390,181
+ONNX file size 15.29 MB 1.49 MB
+TABLE V. PER-CLASS PRECISION / RECALL / F1 ON THE TEST
+SET
+Grade EfficientNet-B0 Baseline CNN n
+0 No DR 0.98 / 0.97 / 0.98 0.95 / 0.93 / 0.94 181
+1 Mild 0.49 / 0.54 / 0.51 0.33 / 0.70 / 0.45 37
+2 Moderate 0.77 / 0.71 / 0.74 0.80 / 0.28 / 0.41 100
+3 Severe 0.28 / 0.42 / 0.33 0.26 / 0.74 / 0.39 19
+4 Proliferative 0.69 / 0.60 / 0.64 0.61 / 0.47 / 0.53 30\n---PAGE 6---\nexplanation features are not measured against any
+alternative.
+E. Threats to validity and limitations
+Internal validity is affected by the choice of checkpoint.
+Epoch 12 was selected on validation QWK, and the reported
+test numbers come from that checkpoint. The validation
+curves are noisy: validation accuracy moves by up to about
+1.6 points between neighbouring epochs. Construct validity
+is limited, because the DR grades are the dataset's labels and
+the focus map has not been compared with expert lesion
+annotations. External validity is limited: the images come
+from one public collection, not from a screening
+programme, and no portable-camera images were tested.
+The phone measurements come from one device and one
+run. The app screens use demo records. The results describe
+a research prototype and cannot establish safety or
+effectiveness in the field.
+F. Intended use
+In the intended workflow, a health worker captures a
+photograph, DRScan reports a grade and a referable flag,
+Fig. 5(a). Android result screen Fig. 5(b). Windows result screen and a clinician decides on referral. Poor-quality images
+(demo record 1). (demo record 2). should be retaken. A negative result does not exclude
+disease, and a referable flag should lead to specialist
+C. Latency examination. These are design intentions and have not been
+tested in a deployment study.
+TABLE VI. INFERENCE TIME PER IMAGE (MS), 100 TIMED
+IMAGES AFTER 10 WARM-UP IMAGES
+VI. CONCLUSION AND FUTURE WORK
+Model / setting Device Mean Median
+DRScan shows that a five-grade EfficientNet-B0 model
+EfficientNet-B0, ONNX inference Laptop CPU 10.20 10.22
+can run offline on an Android phone and on a Windows PC,
+Baseline CNN, ONNX inference Laptop CPU 8.42 8.44
+EfficientNet-B0, ONNX inference Phone (one device) 165.37 163.18 and that its test-set performance is higher than that of a
+EfficientNet-B0, full pipeline Phone (one device) 641.12 638.51 small baseline CNN trained under the same settings. It is a
+screening-support tool. It does not diagnose disease, and
+The laptop figures cover model inference only. The every referral decision must be made by a qualified
+phone figures come from one run on one device, so laptop clinician.
+and phone numbers should not be compared directly. A Future work will cover four areas. First, external
+phone measurement of the baseline CNN was not made. validation on other fundus datasets with a fixed split
+D. Discussion protocol, repeated over several seeds. Second, a prospective
+The EfficientNet-B0 model has the higher QWK (0.8996 study in a screening setting that compares DRScan's
+vs 0.7865), accuracy, and referable sensitivity. The baseline referable flags with specialist grading and evaluates the
+has higher referable specificity and precision, and it is image-quality check against expert labels. Third, validation
+smaller and faster on the laptop. Its per-class recall for on images from portable cameras, the kind used in the
+moderate DR (0.28) is low, so it misses many moderate Kerala pilot [5], with timing on more phones. Fourth, a
+cases. The referable-DR confidence intervals overlap for comparison of CAM focus maps with clinician-marked
+precision and specificity. Results for the small grades are regions.
+weak: grade 1 and grade 3 have low precision, and grade 3
+REFERENCES
+has an F1 of 0.33 on only 19 images. Macro F1 (0.64) is
+[1] International Diabetes Federation, “IDF Diabetes Atlas: India,”
+much lower than QWK, which suggests that QWK rewards
+[EDITION YEAR TO CONFIRM]. [Online]. Available:
+the ordering of errors more than the accuracy of rare grades. https://diabetesatlas.org/data-by-location/country/india/
+Several confusions are between neighbouring grades (Fig. [2] P. Vashist, S. S. Senjam, V. Gupta, S. Manna, N. Gupta, B. R.
+4), which QWK penalises less. Shamanna, A. Bhardwaj, A. Kumar, and P. Gupta, “Prevalence of
+diabetic retinopathy in India: Results from the National Survey
+Table I shows that DRScan does not beat the existing 2015–19,” Indian J. Ophthalmol., vol. 69, no. 11, pp. 3087–3094,
+systems on the aspects they report. Its sensitivity and 2021, doi: 10.4103/ijo.IJO_1310_21.
+specificity fall within the ranges of the CE-marked systems [3] P. Vashist, S. Manna, V. Gupta, et al. [FULL AUTHOR LIST TO
+CONFIRM], “Human resources and infrastructure for ophthalmic
+in the 2026 review [8], but those figures cannot be ranked
+services in India: Results from the National Survey,” Indian J.
+against each other. DRScan's stated advantages are the
+Ophthalmol., vol. 73, no. 11, pp. 1679–1686, 2025, doi:
+explanation with each result, offline use on two platforms, 10.4103/IJO.IJO_2816_24.
+and the absence of a licence fee by design. The cost and [4] Ministry of Health and Family Welfare, Government of India,
+“Operational guidelines for primary eye care at health and wellness\n---PAGE 7---\ncentres,” [YEAR TO CONFIRM]. [Online]. Available:
+https://aam.mohfw.gov.in/download/document/Operational_Guideli
+nes_for_Primary_Eye_Care_at_HWCs.pdf
+[5] R. Wittenberg, R. Anderson, S. Redding, B. Gopal, R. Sadanandan,
+V. I. Sahasranamam, S. George, L. Premnazir, G. Netuveli, J.
+Srinath, R. Ramakrishnan, D. Conroy, and S. Sivaprasad, “Costs and
+cost-effectiveness of the Kerala pilot screening programme for
+diabetic retinopathy in the public health system,” Eye (Lond.), vol.
+38, no. 17, pp. 3352–3356, 2024, doi: 10.1038/s41433-024-03304-
+w.
+[6] S. Natarajan, A. Jain, R. Krishnan, A. Rogye, and S. Sivaprasad,
+“Diagnostic accuracy of community-based diabetic retinopathy
+screening with an offline artificial intelligence system on a
+smartphone,” JAMA Ophthalmol., vol. 137, no. 10, pp. 1182–1188,
+2019, doi: 10.1001/jamaophthalmol.2019.2923.
+[7] American Academy of Ophthalmology, “First AI screen for diabetic
+retinopathy approved by FDA” (news page dated Apr. 12, 2018).
+[Online]. Available: https://www.aao.org/headline/first-ai-screen-
+diabetic-retinopathy-approved-by-f
+[8] A. Grzybowski and K. Jin, “Artificial intelligence-based medical
+devices for diabetic retinopathy screening in the European Union,”
+Ophthalmol. Ther., vol. 15, no. 2, pp. 569–589, 2026, doi:
+10.1007/s40123-026-01322-3.
+[9] S. V. Chilukoti, L. Shan, V. S. Tida, A. S. Maida, and X. Hei, “A
+reliable diabetic retinopathy grading via transfer learning and
+ensemble learning with quadratic weighted kappa metric,” BMC
+Med. Inform. Decis. Mak., vol. 24, art. 37, 2024, doi:
+10.1186/s12911-024-02446-x.
+[10] L. Arora, S. K. Singh, S. Kumar, H. Gupta, W. Alhalabi, V. Arya, S.
+Bansal, K. T. Chui, and B. B. Gupta, “Ensemble deep learning and
+EfficientNet for accurate diagnosis of diabetic retinopathy,” Sci.
+Rep., vol. 14, art. 30554, 2024, doi: 10.1038/s41598-024-81132-4.
+[11] F. Ahmed, “Addressing high class imbalance in multi-class diabetic
+retinopathy severity grading with augmentation and transfer
+learning,” arXiv preprint arXiv:2507.17121, 2025. [Online].
+Available: https://arxiv.org/abs/2507.17121
+[12] A. Asare, D. A. N. Gookyi, D. Boateng, and F. A. Wulnye,
+“Deploying and evaluating multiple deep learning models on edge
+devices for diabetic retinopathy detection,” arXiv preprint
+arXiv:2506.14834, 2025. [Online]. Available:
+https://arxiv.org/abs/2506.14834
+[13] F. T. J. Faria, M. B. Moin, P. Debnath, A. I. Fahim, and F. M. Shah,
+“Explainable convolutional neural networks for retinal fundus
+classification and cutting-edge segmentation models for retinal
+blood vessels from fundus images,” arXiv preprint
+arXiv:2405.07338, 2024. [Online]. Available:
+https://arxiv.org/abs/2405.07338
+[14] B. Zhou, A. Khosla, A. Lapedriza, A. Oliva, and A. Torralba,
+“Learning deep features for discriminative localization,” in Proc.
+IEEE CVPR, 2016, pp. 2921–2929. [Online]. Available:
+https://openaccess.thecvf.com/content_cvpr_2016/html/Zhou_Learni
+ng_Deep_Features_CVPR_2016_paper.html
+[15] J. Cohen, “Weighted kappa: Nominal scale agreement with
+provision for scaled disagreement or partial credit,” Psychol. Bull.,
+vol. 70, no. 4, pp. 213–220, 1968, doi: 10.1037/h0026256.
+[16] M. Tan and Q. V. Le, “EfficientNet: Rethinking model scaling for
+convolutional neural networks,” in Proc. 36th ICML, PMLR vol. 97,
+pp. 6105–6114, 2019. [Online]. Available:
+https://proceedings.mlr.press/v97/tan19a.html
+[17] APTOS 2019 Blindness Detection, Kaggle. [Online]. Available:
+https://www.kaggle.com/competitions/aptos2019-blindness-
+detection [NOT OPENED IN THIS REVISION: OPEN AND
+CONFIRM BEFORE SUBMISSION].
