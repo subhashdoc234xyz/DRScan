@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -144,6 +147,13 @@ private fun DrScanTheme(dark: Boolean, content: @Composable () -> Unit) {
 
 private enum class Page(val label: String) { Home("Home"), History("History"), Settings("Settings") }
 private data class ResultState(val image: Bitmap, val prediction: Prediction)
+private data class AndroidBenchmarkReport(
+    val inference: TimingSummary,
+    val fullFlow: TimingSummary,
+    val phoneModel: String,
+    val androidVersion: String,
+    val apkSizeMb: Double,
+)
 
 @Composable
 private fun DrScanApp(
@@ -170,6 +180,7 @@ private fun DrScanApp(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var showBenchmark by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -235,9 +246,19 @@ private fun DrScanApp(
                     }
                     NavigationBarItem(
                         selected = page == item && selectedScan == null,
-                        onClick = { page = item; selectedScan = null; result = null },
+                        onClick = { page = item; selectedScan = null; result = null; showBenchmark = false },
                         icon = { Icon(icon, contentDescription = item.label) },
-                        label = { Text(item.label) },
+                        label = {
+                            if (item == Page.Settings) {
+                                Text(item.label, Modifier.pointerInput(Unit) {
+                                    detectTapGestures(onLongPress = {
+                                        page = Page.Settings
+                                        selectedScan = null
+                                        showBenchmark = true
+                                    })
+                                })
+                            } else Text(item.label)
+                        },
                     )
                 }
             }
@@ -264,7 +285,8 @@ private fun DrScanApp(
                     if (selected == null) HistoryView(scans, onClear = { confirmClearHistory = true }) { selectedScan = it }
                     else ScanDetailView(selected) { selectedScan = null }
                 }
-                Page.Settings -> SettingsView(themeMode, onThemeChange)
+                Page.Settings -> if (showBenchmark) BenchmarkView(model) { showBenchmark = false }
+                    else SettingsView(themeMode, onThemeChange)
             }
         }
     }
@@ -730,6 +752,139 @@ private fun DisclaimerCard() {
             Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary)
             Text("DRScan is a screening support tool and does not replace diagnosis by a qualified eye specialist.", Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun BenchmarkView(model: DrScanInference, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var stage by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var report by remember { mutableStateOf<AndroidBenchmarkReport?>(null) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back to settings") }
+            Text("Benchmark", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            "Runs the bundled test fundus image locally. The inference result times only ONNX Runtime; the full-flow result also includes opening the image, preprocessing, and creating the CAM focus map.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Test protocol", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("ONNX inference: 10 warm-ups, then 100 timed runs. Image-to-result: 10 complete warm-ups, then 100 timed runs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(
+                    onClick = {
+                        running = true
+                        error = null
+                        report = null
+                        scope.launch {
+                            try {
+                                stage = "Measuring ONNX Runtime inference…"
+                                val inferenceTiming = withContext(Dispatchers.IO) {
+                                    val bitmap = loadBenchmarkFundus(context)
+                                    try { model.benchmarkInference(bitmap, warmups = 10, timedRuns = 100) }
+                                    finally { bitmap.recycle() }
+                                }
+                                stage = "Measuring image-to-result time, including the CAM focus map…"
+                                val fullFlowTiming = withContext(Dispatchers.IO) {
+                                    benchmarkFullFlow(context, model, warmups = 10, timedRuns = 100)
+                                }
+                                val apkSize = withContext(Dispatchers.IO) {
+                                    File(context.applicationInfo.sourceDir).length() / (1024.0 * 1024.0)
+                                }
+                                report = AndroidBenchmarkReport(
+                                    inference = inferenceTiming,
+                                    fullFlow = fullFlowTiming,
+                                    phoneModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                                    androidVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                                    apkSizeMb = apkSize,
+                                )
+                                stage = "Benchmark complete."
+                            } catch (failure: Throwable) {
+                                error = failure.message ?: "Benchmark failed"
+                                stage = ""
+                            } finally {
+                                running = false
+                            }
+                        }
+                    },
+                    enabled = !running,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (running) "Benchmark running…" else "Run benchmark") }
+            }
+        }
+        if (running) {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    Text(stage, Modifier.padding(start = 13.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        error?.let { TextBlock("Benchmark error", it) }
+        report?.let { result ->
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Results", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("ONNX Runtime inference only", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    DetailLine(Icons.Filled.Brightness6, "Average · 100 runs", "${"%.2f".format(result.inference.averageMs)} ms")
+                    DetailLine(Icons.Filled.Brightness6, "Median · 100 runs", "${"%.2f".format(result.inference.medianMs)} ms")
+                    HorizontalDivider()
+                    Text("Image selection to result", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    Text("Includes image loading, crop/resize preprocessing, ONNX inference, quality scoring, and CAM focus map generation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DetailLine(Icons.Filled.Brightness6, "Average · 100 runs", "${"%.2f".format(result.fullFlow.averageMs)} ms")
+                    DetailLine(Icons.Filled.Brightness6, "Median · 100 runs", "${"%.2f".format(result.fullFlow.medianMs)} ms")
+                    HorizontalDivider()
+                    DetailLine(Icons.Filled.Person, "Phone model", result.phoneModel)
+                    DetailLine(Icons.Filled.Info, "Android version", result.androidVersion)
+                    DetailLine(Icons.Filled.Info, "Installed APK size", "${"%.2f".format(result.apkSizeMb)} MB")
+                }
+            }
+        }
+    }
+}
+
+private fun loadBenchmarkFundus(context: android.content.Context): Bitmap {
+    val options = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    return context.assets.open("benchmark_fundus.png").use { input ->
+        BitmapFactory.decodeStream(input, null, options) ?: error("Could not decode benchmark_fundus.png")
+    }
+}
+
+private fun benchmarkFullFlow(
+    context: android.content.Context,
+    model: DrScanInference,
+    warmups: Int,
+    timedRuns: Int,
+): TimingSummary {
+    repeat(warmups) { runFullBenchmarkPrediction(context, model) }
+    val durations = DoubleArray(timedRuns) { runFullBenchmarkPrediction(context, model) }
+    val sorted = durations.sortedArray()
+    val median = if (sorted.size % 2 == 0) {
+        (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
+    } else sorted[sorted.size / 2]
+    return TimingSummary(durations.average(), median)
+}
+
+private fun runFullBenchmarkPrediction(context: android.content.Context, model: DrScanInference): Double {
+    val started = System.nanoTime()
+    val image = loadBenchmarkFundus(context)
+    try {
+        val prediction = model.predict(image)
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000.0
+        prediction.heatmap.recycle()
+        return elapsedMs
+    } finally {
+        image.recycle()
     }
 }
 

@@ -22,6 +22,8 @@ data class Prediction(
     val elapsedMs: Long,
 )
 
+data class TimingSummary(val averageMs: Double, val medianMs: Double)
+
 class DrScanInference(context: Context) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
@@ -70,6 +72,47 @@ class DrScanInference(context: Context) : AutoCloseable {
         val (q, reason) = quality(inputBitmap)
         outputs.close(); tensor.close(); inputBitmap.recycle(); cropped.recycle()
         return Prediction(grade, probabilities[grade], probabilities, heat, q, reason, (System.nanoTime() - start) / 1_000_000)
+    }
+
+    /** Benchmark only ONNX Runtime's session.run call, with input preparation outside the timer. */
+    fun benchmarkInference(source: Bitmap, warmups: Int = 10, timedRuns: Int = 100): TimingSummary {
+        val tensor = createInputTensor(source)
+        val inputs = mapOf("image" to tensor)
+        try {
+            repeat(warmups) { session.run(inputs).close() }
+            val durations = DoubleArray(timedRuns)
+            for (index in 0 until timedRuns) {
+                val start = System.nanoTime()
+                val outputs = session.run(inputs)
+                durations[index] = (System.nanoTime() - start) / 1_000_000.0
+                outputs.close()
+            }
+            return summarize(durations)
+        } finally {
+            tensor.close()
+        }
+    }
+
+    private fun createInputTensor(source: Bitmap): OnnxTensor {
+        val cropped = cropBlackBorder(source)
+        val inputBitmap = Bitmap.createScaledBitmap(cropped, 384, 384, true)
+        try {
+            val input = FloatArray(3 * 384 * 384)
+            val pixels = IntArray(384 * 384)
+            inputBitmap.getPixels(pixels, 0, 384, 0, 0, 384, 384)
+            var i = 0
+            for (y in 0 until 384) for (x in 0 until 384) {
+                val p = pixels[y * 384 + x]
+                input[i] = Color.red(p) / 255f
+                input[384 * 384 + i] = Color.green(p) / 255f
+                input[2 * 384 * 384 + i] = Color.blue(p) / 255f
+                i++
+            }
+            return OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, 384, 384))
+        } finally {
+            if (inputBitmap !== cropped && inputBitmap !== source) inputBitmap.recycle()
+            if (cropped !== source) cropped.recycle()
+        }
     }
 
     private fun cropBlackBorder(bitmap: Bitmap): Bitmap {
@@ -146,4 +189,13 @@ class DrScanInference(context: Context) : AutoCloseable {
     }
 
     override fun close() { session.close() }
+}
+
+private fun summarize(values: DoubleArray): TimingSummary {
+    require(values.isNotEmpty())
+    val sorted = values.sortedArray()
+    val median = if (sorted.size % 2 == 0) {
+        (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
+    } else sorted[sorted.size / 2]
+    return TimingSummary(values.average(), median)
 }
