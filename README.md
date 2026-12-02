@@ -147,7 +147,7 @@ For Android Studio, open the `android-app` folder and let Gradle sync. The resul
 | `pillow` | Python image utilities | General Python image decoding/encoding support used by image-related dependencies. |
 | `albumentations` | Python environment | Image-augmentation library available for training experiments; the current `train.py` performs its augmentations with OpenCV directly. |
 | `scikit-learn` | Preprocessing, training | Stratified dataset splitting and classification metrics such as quadratic weighted kappa. |
-| `grad-cam` | Development API | Generates Grad-CAM visual explanations from the PyTorch model. |
+| `grad-cam` | Development API | Generates CAM focus maps from the PyTorch model. |
 | `matplotlib`, `seaborn` | Training/results | Creates training curves and charts. |
 | `tqdm` | Preprocessing, training | Displays progress bars while processing images and training epochs. |
 | `onnx` | Model export | Checks and represents the exported model in the ONNX format. |
@@ -309,7 +309,7 @@ Explanation: change to the DRScan project folder.
 ```powershell
 .\venv\Scripts\Activate.ps1
 ```
-Explanation: activate the Python environment containing FastAPI, PyTorch, and Grad-CAM.
+Explanation: activate the Python environment containing FastAPI, PyTorch, and CAM focus map support.
 
 ```powershell
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
@@ -330,9 +330,9 @@ Open `http://localhost:8000/docs` in a browser to try the endpoints interactivel
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Returns service status and reports CPU inference. |
-| `POST /predict` | Accepts multipart form data: required `image` file, optional patient ID/name/age. Returns predicted grade, probabilities, confidence, referral flag, recommendation, explanation, quality result, and Grad-CAM base64 PNG. Saves the scan to SQLite. |
+| `POST /predict` | Accepts multipart form data: required `image` file, optional patient ID/name/age. Returns predicted grade, probabilities, confidence, referral flag, recommendation, explanation, quality result, and CAM focus map base64 PNG. Saves the scan to SQLite. |
 | `GET /history` | Lists recent saved scans. Optional `limit` (1–500) and `offset` query parameters support paging. |
-| `GET /history/{id}` | Returns one saved scan, including its Grad-CAM base64 image. |
+| `GET /history/{id}` | Returns one saved scan, including its CAM focus map base64 image. |
 
 Example health request:
 
@@ -430,3 +430,50 @@ cd "$env:USERPROFILE\Desktop\DRScan\android-app"
 The debug APK is written to `android-app/app/build/outputs/apk/debug/app-debug.apk`. It includes the ONNX model and ONNX Runtime native libraries; the packaged manifest has no Internet permission. To install it on a connected Android phone with USB debugging enabled, run `adb install -r .\app\build\outputs\apk\debug\app-debug.apk` from the `android-app` directory (Android Studio's SDK Manager installs `adb` with Platform-Tools). The first launch shows the animated welcome page; tap **Open DRScan** to enter the scanner. The app loads its model once at startup and performs scans on a background thread. Its result screen shows the measured inference time for each scan. No Android phone was connected during this build task, so a device-wide average prediction time has not been measured here.
 
 The model produces screening support only; results are not a diagnosis. A qualified eye specialist should confirm findings and determine care.
+
+## Test Results and Baseline Comparison
+
+Both checkpoints were evaluated on the held-out test split (367 images). Referable DR means grade 2 or higher. Confidence intervals are percentile bootstrap intervals from 1,000 resamples. CPU timing measures the model forward pass, with 10 warm-ups followed by 100 single-image predictions.
+
+Hardware used: **CPU:** 13th Gen Intel(R) Core(TM) i7-13650HX; **GPU:** NVIDIA GeForce RTX 4050 Laptop GPU. The ONNX artifact measured was `android-app/app/src/main/assets/drscan.onnx` (15.29 MB).
+
+| Model | Accuracy | QWK | Macro F1 | Ref. sensitivity (95% CI) | Ref. specificity (95% CI) | Ref. precision (95% CI) | Ref. AUC (95% CI) | Parameters | .pth MB | ONNX MB | CPU avg ms | CPU median ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| EfficientNet-B0 | 0.7984 | 0.8996 | 0.6413 | 0.8859 (0.8321–0.9384) | 0.9312 (0.8957–0.9636) | 0.8980 (0.8496–0.9460) | 0.9795 (0.9677–0.9899) | 4,013,953 | 15.60 | 15.29 | 39.08 | 38.90 |
+| Baseline CNN | 0.6839 | 0.7865 | 0.5451 | 0.6779 (0.6060–0.7483) | 0.9541 (0.9256–0.9805) | 0.9099 (0.8560–0.9570) | 0.9536 (0.9333–0.9708) | 390,181 | 1.50 | 15.29 | 19.73 | 19.69 |
+
+### EfficientNet-B0 per-class test metrics
+
+| Grade | Precision | Recall | F1 |
+|---:|---:|---:|---:|
+| 0 | 0.9832 | 0.9724 | 0.9778 |
+| 1 | 0.4878 | 0.5405 | 0.5128 |
+| 2 | 0.7717 | 0.7100 | 0.7396 |
+| 3 | 0.2759 | 0.4211 | 0.3333 |
+| 4 | 0.6923 | 0.6000 | 0.6429 |
+
+Confusion matrix: [`results/efficientnet_test_confusion_matrix.png`](results/efficientnet_test_confusion_matrix.png).
+
+### Baseline CNN per-class test metrics
+
+| Grade | Precision | Recall | F1 |
+|---:|---:|---:|---:|
+| 0 | 0.9494 | 0.9337 | 0.9415 |
+| 1 | 0.3333 | 0.7027 | 0.4522 |
+| 2 | 0.8000 | 0.2800 | 0.4148 |
+| 3 | 0.2642 | 0.7368 | 0.3889 |
+| 4 | 0.6087 | 0.4667 | 0.5283 |
+
+Confusion matrix: [`results/baseline_test_confusion_matrix.png`](results/baseline_test_confusion_matrix.png).
+
+### Reproduce
+
+From the project root in PowerShell (the existing `venv` uses CUDA-enabled PyTorch):
+
+```powershell
+.\venv\Scripts\Activate.ps1
+python src\train_baseline.py
+python src\evaluate.py
+```
+
+`src\evaluate.py` evaluates the existing `models\drscan_effnet_b0.pth` and the best-validation-QWK `models\baseline_cnn.pth`; it does not train or modify the EfficientNet checkpoint. Detailed results are in [`results/test_metrics.md`](results/test_metrics.md), [`results/test_metrics.json`](results/test_metrics.json), and [`results/comparison.csv`](results/comparison.csv).

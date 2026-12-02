@@ -1,0 +1,274 @@
+{
+  "test_split": "data/test_split.csv",
+  "test_count": 367,
+  "bootstrap_repeats": 1000,
+  "latency_method": "ONNX Runtime CPUExecutionProvider; 10 distinct warm-up test images then 100 timed single-image predictions on preprocessed, ImageNet-normalized tensors; session inference only",
+  "cpu_model": "13th Gen Intel(R) Core(TM) i7-13650HX",
+  "gpu_model": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "cuda_available": true,
+  "onnx_path": "android-app/app/src/main/assets/drscan.onnx",
+  "onnx_size_mb": 15.294015884399414,
+  "models": {
+    "EfficientNet-B0": {
+      "checkpoint": "models/drscan_effnet_b0.pth",
+      "selected_epoch": 12,
+      "test_count": 367,
+      "metrics": {
+        "accuracy": 0.7983651226158038,
+        "quadratic_weighted_kappa": 0.8996316799364814,
+        "macro_f1": 0.64127442002442,
+        "per_class": {
+          "0": {
+            "precision": 0.9832402234636871,
+            "recall": 0.9723756906077348,
+            "f1": 0.9777777777777777,
+            "support": 181
+          },
+          "1": {
+            "precision": 0.4878048780487805,
+            "recall": 0.5405405405405406,
+            "f1": 0.5128205128205128,
+            "support": 37
+          },
+          "2": {
+            "precision": 0.7717391304347826,
+            "recall": 0.71,
+            "f1": 0.7395833333333334,
+            "support": 100
+          },
+          "3": {
+            "precision": 0.27586206896551724,
+            "recall": 0.42105263157894735,
+            "f1": 0.3333333333333333,
+            "support": 19
+          },
+          "4": {
+            "precision": 0.6923076923076923,
+            "recall": 0.6,
+            "f1": 0.6428571428571429,
+            "support": 30
+          }
+        },
+        "referable_dr": {
+          "sensitivity": 0.8859060402684564,
+          "specificity": 0.9311926605504587,
+          "precision": 0.8979591836734694,
+          "auc": 0.9794655501508528,
+          "confusion": {
+            "tn": 203,
+            "fp": 15,
+            "fn": 17,
+            "tp": 132
+          },
+          "bootstrap_95_ci": {
+            "sensitivity": [
+              0.8321428571428572,
+              0.9383769900037023
+            ],
+            "specificity": [
+              0.8957345971563981,
+              0.9636404771698889
+            ],
+            "precision": [
+              0.849624060150376,
+              0.9459550154181027
+            ],
+            "auc": [
+              0.9676784272503097,
+              0.989872517156728
+            ]
+          }
+        },
+        "confusion_matrix": [
+          [
+            176,
+            4,
+            0,
+            1,
+            0
+          ],
+          [
+            3,
+            20,
+            14,
+            0,
+            0
+          ],
+          [
+            0,
+            13,
+            71,
+            14,
+            2
+          ],
+          [
+            0,
+            1,
+            4,
+            8,
+            6
+          ],
+          [
+            0,
+            3,
+            3,
+            6,
+            18
+          ]
+        ]
+      },
+      "measurements": {
+        "parameter_count": 4013953,
+        "checkpoint_size_mb": 15.595930099487305,
+        "onnx_path": "results/onnx_benchmark/efficientnet_b0.onnx",
+        "onnx_size_mb": 15.287864685058594,
+        "cpu_average_prediction_ms_per_image": 10.20045699997354,
+        "cpu_median_prediction_ms_per_image": 10.224449999441276,
+        "latency_warmup_images": 10,
+        "latency_timed_images": 100,
+        "cpu_runtime": "ONNX Runtime CPUExecutionProvider"
+      }
+    },
+    "Baseline CNN": {
+      "checkpoint": "models/baseline_cnn.pth",
+      "selected_epoch": 11,
+      "test_count": 367,
+      "metrics": {
+        "accuracy": 0.6839237057220708,
+        "quadratic_weighted_kappa": 0.7865372675881449,
+        "macro_f1": 0.545136736362523,
+        "per_class": {
+          "0": {
+            "precision": 0.949438202247191,
+            "recall": 0.9337016574585635,
+            "f1": 0.9415041782729805,
+            "support": 181
+          },
+          "1": {
+            "precision": 0.3333333333333333,
+            "recall": 0.7027027027027027,
+            "f1": 0.45217391304347826,
+            "support": 37
+          },
+          "2": {
+            "precision": 0.8,
+            "recall": 0.28,
+            "f1": 0.4148148148148148,
+            "support": 100
+          },
+          "3": {
+            "precision": 0.2641509433962264,
+            "recall": 0.7368421052631579,
+            "f1": 0.3888888888888889,
+            "support": 19
+          },
+          "4": {
+            "precision": 0.6086956521739131,
+            "recall": 0.4666666666666667,
+            "f1": 0.5283018867924528,
+            "support": 30
+          }
+        },
+        "referable_dr": {
+          "sensitivity": 0.6778523489932886,
+          "specificity": 0.9541284403669725,
+          "precision": 0.9099099099099099,
+          "auc": 0.9535742872975802,
+          "confusion": {
+            "tn": 208,
+            "fp": 10,
+            "fn": 48,
+            "tp": 101
+          },
+          "bootstrap_95_ci": {
+            "sensitivity": [
+              0.6060499359795135,
+              0.7483418367346939
+            ],
+            "specificity": [
+              0.9255639261928158,
+              0.9804878048780488
+            ],
+            "precision": [
+              0.8559917525773195,
+              0.956953729767769
+            ],
+            "auc": [
+              0.9333499133744366,
+              0.9708432676201125
+            ]
+          }
+        },
+        "confusion_matrix": [
+          [
+            169,
+            8,
+            0,
+            3,
+            1
+          ],
+          [
+            5,
+            26,
+            5,
+            1,
+            0
+          ],
+          [
+            2,
+            36,
+            28,
+            28,
+            6
+          ],
+          [
+            1,
+            1,
+            1,
+            14,
+            2
+          ],
+          [
+            1,
+            7,
+            1,
+            7,
+            14
+          ]
+        ]
+      },
+      "measurements": {
+        "parameter_count": 390181,
+        "checkpoint_size_mb": 1.5008220672607422,
+        "onnx_path": "results/onnx_benchmark/baseline_cnn.onnx",
+        "onnx_size_mb": 1.489410400390625,
+        "cpu_average_prediction_ms_per_image": 8.420835000033549,
+        "cpu_median_prediction_ms_per_image": 8.440300000074785,
+        "latency_warmup_images": 10,
+        "latency_timed_images": 100,
+        "cpu_runtime": "ONNX Runtime CPUExecutionProvider"
+      }
+    }
+  },
+  "previous_latency_runtime": "PyTorch eager CPU inference",
+  "onnx_exports": {
+    "EfficientNet-B0": {
+      "onnx_path": "results/onnx_benchmark/efficientnet_b0.onnx",
+      "onnx_size_mb": 15.287864685058594,
+      "average_ms": 10.20045699997354,
+      "median_ms": 10.224449999441276,
+      "warmup_images": 10,
+      "timed_images": 100,
+      "runtime": "ONNX Runtime CPUExecutionProvider"
+    },
+    "Baseline CNN": {
+      "onnx_path": "results/onnx_benchmark/baseline_cnn.onnx",
+      "onnx_size_mb": 1.489410400390625,
+      "average_ms": 8.420835000033549,
+      "median_ms": 8.440300000074785,
+      "warmup_images": 10,
+      "timed_images": 100,
+      "runtime": "ONNX Runtime CPUExecutionProvider"
+    }
+  }
+}

@@ -209,7 +209,7 @@ async def predict(
                 confidence = float(probabilities_tensor[0, grade].item())
                 grayscale_cam = cam(input_tensor=tensor, targets=None)[0]
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Prediction or Grad-CAM generation failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Prediction or CAM focus map generation failed: {exc}") from exc
 
     probabilities = {str(i): round(float(probabilities_tensor[0, i].item()), 6) for i in range(5)}
     recommendation, explanation = _recommendation(grade)
@@ -217,7 +217,7 @@ async def predict(
     heatmap_rgb = show_cam_on_image(processed_rgb, grayscale_cam, use_rgb=True)
     success, encoded = cv2.imencode(".png", cv2.cvtColor(heatmap_rgb, cv2.COLOR_RGB2BGR))
     if not success:
-        raise HTTPException(status_code=500, detail="Could not encode Grad-CAM heatmap")
+        raise HTTPException(status_code=500, detail="Could not encode CAM focus map")
     heatmap_base64 = base64.b64encode(encoded.tobytes()).decode("ascii")
     original_image_base64 = base64.b64encode(raw).decode("ascii")
     original_image_mime = image.content_type if image.content_type in {"image/png", "image/jpeg"} else "image/jpeg"
